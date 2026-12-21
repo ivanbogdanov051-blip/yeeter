@@ -1,0 +1,476 @@
+// Client view: receives snapshots/events (from network or local host), interpolates and renders everything.
+import * as THREE from 'three';
+import { CharacterView, NP } from './character.js';
+import { MAPS } from './maps.js';
+import { Builder, makeTex } from './builder.js';
+import { FX } from './fx.js';
+import { F, OBJ_BY_ID, OBJ, MOVES, mulberry } from './config.js';
+
+const tq = new THREE.Quaternion(), tq2 = new THREE.Quaternion(), tv = new THREE.Vector3(), tv2 = new THREE.Vector3();
+const UPV = new THREE.Vector3(0, 1, 0);
+
+function decode(buf) {
+  const dv = new DataView(buf); let o = 0;
+  const tick = dv.getUint32(o); o += 4;
+  const np = dv.getUint8(o); o += 1;
+  const pmap = new Map();
+  for (let i = 0; i < np; i++) {
+    const id = dv.getUint8(o); o += 1;
+    const flags = dv.getUint16(o); o += 2;
+    const chg = dv.getUint8(o) / 255; o += 1;
+    const ex = dv.getUint8(o); o += 1;
+    const P = new Float32Array(NP * 3), Q = new Float32Array(NP * 4);
+    for (let k = 0; k < NP; k++) {
+      P[k * 3] = dv.getInt16(o) / 100; P[k * 3 + 1] = dv.getInt16(o + 2) / 100; P[k * 3 + 2] = dv.getInt16(o + 4) / 100; o += 6;
+      Q[k * 4] = dv.getInt16(o) / 32767; Q[k * 4 + 1] = dv.getInt16(o + 2) / 32767; Q[k * 4 + 2] = dv.getInt16(o + 4) / 32767; Q[k * 4 + 3] = dv.getInt16(o + 6) / 32767; o += 8;
+    }
+    pmap.set(id, { id, flags, chg, ex, P, Q });
+  }
+  const no = dv.getUint16(o); o += 2;
+  const objs = new Map();
+  for (let i = 0; i < no; i++) {
+    const id = dv.getUint16(o); o += 2;
+    const tb = dv.getUint8(o); o += 1;
+    const p = [dv.getInt16(o) / 100, dv.getInt16(o + 2) / 100, dv.getInt16(o + 4) / 100]; o += 6;
+    const q = [dv.getInt16(o) / 32767, dv.getInt16(o + 2) / 32767, dv.getInt16(o + 4) / 32767, dv.getInt16(o + 6) / 32767]; o += 8;
+    objs.set(id, { id, type: tb & 127, armed: !!(tb & 128), p, q });
+  }
+  const ns = dv.getUint8(o); o += 1;
+  const ms = new Float32Array(ns);
+  for (let i = 0; i < ns; i++) { ms[i] = dv.getFloat32(o); o += 4; }
+  return { tick, pmap, objs, ms };
+}
+
+// ---------- object visuals
+const OG = {};
+function stripeTex() {
+  if (OG.stripe) return OG.stripe;
+  const c = document.createElement('canvas'); c.width = 128; c.height = 8; const g = c.getContext('2d');
+  ['#ff4757', '#ffffff', '#1e90ff', '#ffffff', '#ffd32a', '#ffffff'].forEach((col, i) => { g.fillStyle = col; g.fillRect(i * 128 / 6, 0, 128 / 6 + 1, 8); });
+  OG.stripe = new THREE.CanvasTexture(c); OG.stripe.colorSpace = THREE.SRGBColorSpace; return OG.stripe;
+}
+function M(color, o = {}) { return new THREE.MeshStandardMaterial({ color, roughness: o.r ?? 0.6, metalness: o.m ?? 0, emissive: o.e || 0x000000, emissiveIntensity: o.ei ?? 1, map: o.map || null }); }
+function mk(geo, mat, x = 0, y = 0, z = 0, parent) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; if (parent) parent.add(m); return m; }
+function makeObjMesh(type) {
+  const g = new THREE.Group();
+  const d = OBJ[type];
+  switch (type) {
+    case 'crate': { const t = makeTex('planks'); mk(new THREE.BoxGeometry(0.9, 0.9, 0.9), M('#c8873f', { map: t }), 0, 0, 0, g); for (const s of [-1, 1]) mk(new THREE.BoxGeometry(0.94, 0.12, 0.94), M('#8b5a2b'), 0, 0.38 * s, 0, g); break; }
+    case 'tnt': { mk(new THREE.CylinderGeometry(0.38, 0.38, 0.9, 16), M('#e8392e'), 0, 0, 0, g); mk(new THREE.CylinderGeometry(0.39, 0.39, 0.25, 16), M('#f5f5f5'), 0, 0, 0, g); mk(new THREE.CylinderGeometry(0.03, 0.03, 0.25, 6), M('#333'), 0, 0.55, 0, g); g.userData.fuse = true; break; }
+    case 'beach': mk(new THREE.SphereGeometry(0.6, 20, 14), M('#ffffff', { map: stripeTex(), r: 0.35 }), 0, 0, 0, g); break;
+    case 'bowling': { mk(new THREE.SphereGeometry(0.33, 18, 12), M('#2b2d42', { r: 0.15, m: 0.3 }), 0, 0, 0, g); for (const [x, z] of [[0.1, 0.25], [-0.08, 0.27], [0.02, 0.3]]) mk(new THREE.SphereGeometry(0.04, 6, 4), M('#000'), x, 0.12, z * 0.95, g); break; }
+    case 'banana': { const b = mk(new THREE.BoxGeometry(0.45, 0.12, 0.18), M('#ffe135', { r: 0.5 }), 0, 0, 0, g); mk(new THREE.BoxGeometry(0.06, 0.1, 0.12), M('#5a3d1e'), 0.25, 0.03, 0, g); mk(new THREE.BoxGeometry(0.06, 0.08, 0.1), M('#5a3d1e'), -0.25, 0.03, 0, g); b.scale.set(1, 1, 1); break; }
+    case 'fish': { mk(new THREE.BoxGeometry(0.24, 0.3, 0.8), M('#7fb3d5', { r: 0.3, m: 0.2 }), 0, 0, 0.05, g); mk(new THREE.BoxGeometry(0.08, 0.36, 0.22), M('#5d8fb3'), 0, 0, -0.45, g); for (const s of [-1, 1]) mk(new THREE.BoxGeometry(0.02, 0.07, 0.07), M('#111'), 0.13 * s, 0.05, 0.32, g); break; }
+    case 'anvil': { mk(new THREE.BoxGeometry(0.5, 0.15, 0.8), M('#4a4e57', { m: 0.7, r: 0.35 }), 0, 0.15, 0, g); mk(new THREE.BoxGeometry(0.28, 0.2, 0.4), M('#3a3d44', { m: 0.7 }), 0, -0.02, 0, g); mk(new THREE.BoxGeometry(0.46, 0.1, 0.6), M('#3a3d44', { m: 0.7 }), 0, -0.17, 0, g); break; }
+    case 'bomb': { mk(new THREE.SphereGeometry(0.36, 18, 12), M('#1b1b1b', { r: 0.3, m: 0.4 }), 0, 0, 0, g); mk(new THREE.CylinderGeometry(0.1, 0.1, 0.12, 8), M('#555'), 0, 0.38, 0, g); g.userData.fuse = true; break; }
+    case 'coin': { const c = mk(new THREE.CylinderGeometry(0.28, 0.28, 0.08, 18), M('#ffcf33', { m: 0.8, r: 0.25, e: '#5a3d00' }), 0, 0, 0, g); c.rotation.x = 0; g.userData.spin = true; break; }
+    case 'lavabomb': mk(new THREE.IcosahedronGeometry(0.5, 0), M('#ff5a1f', { e: '#ff3300', ei: 1.4 }), 0, 0, 0, g); g.userData.trail = '#ff8a2a'; break;
+    case 'meteor': mk(new THREE.IcosahedronGeometry(0.75, 0), M('#5b4636', { e: '#ff4400', ei: 0.6 }), 0, 0, 0, g); g.userData.trail = '#ffb040'; break;
+    case 'cannonball': mk(new THREE.SphereGeometry(0.3, 14, 10), M('#222', { m: 0.6, r: 0.4 }), 0, 0, 0, g); break;
+    case 'duck': { mk(new THREE.BoxGeometry(0.5, 0.38, 0.6), M('#ffd700', { r: 0.3 }), 0, -0.08, 0, g); mk(new THREE.BoxGeometry(0.3, 0.3, 0.3), M('#ffd700', { r: 0.3 }), 0, 0.22, 0.17, g); mk(new THREE.BoxGeometry(0.16, 0.06, 0.14), M('#ff8c1a'), 0, 0.18, 0.38, g); for (const s of [-1, 1]) mk(new THREE.BoxGeometry(0.04, 0.06, 0.02), M('#111'), 0.08 * s, 0.27, 0.33, g); break; }
+    default: mk(new THREE.BoxGeometry(0.5, 0.5, 0.5), M(d?.color || '#888'), 0, 0, 0, g);
+  }
+  return g;
+}
+function disposeGroup(g) { g.traverse(o => { if (o.isMesh) { o.geometry.dispose(); if (o.material.map && o.material.map !== OG.stripe && !o.material.map.isCanvasTexture) o.material.map.dispose(); o.material.dispose(); } }); }
+
+const CAUSE_TXT = { lava: '🔥 got toasted', water: '💦 went for a swim', fall: '💨 fell off', space: '🌌 drifted into space', bomb: '💣 exploded' };
+const HIT_WORDS = ['POW!', 'BONK!', 'WHAM!', 'OOF!', 'BAM!', 'SMACK!', 'THWACK!'];
+const YEET_WORDS = ['YEET!', 'YEEEET!', 'BYE!', 'SEE YA!', 'SKADOOSH!'];
+
+export class Client {
+  constructor(app) {
+    this.app = app;
+    const { engine } = app;
+    this.engine = engine; this.scene = engine.scene; this.camera = engine.camera;
+    this.fx = new FX(this.scene, engine.q);
+    this.views = new Map(); this.objViews = new Map();
+    this.snaps = []; this.fxq = []; this.off = null; this.delay = app.remote ? 0.11 : 0.025;
+    this.myId = -1; this.players = new Map(); this.lobby = null; this.hud = null;
+    this.camT = new THREE.Vector3(0, 2, 0); this.shake = 0; this.spectate = null;
+    this.texts = []; this.vstate = new Map();
+    this.lastSend = 0; this.lastInput = '';
+    this.markers = [];
+    this.t = 0;
+    app.input.onSpectate = () => { if (this.spectating) this.nextSpectate(); };
+  }
+  // ------------------------------------------------ network in
+  onMessage(m) {
+    if (m instanceof ArrayBuffer) return this.onSnap(m);
+    const ui = this.app.ui;
+    switch (m.t) {
+      case 'welcome': this.myId = m.id; this.code = m.code; ui.setCode(m.code); break;
+      case 'lobby':
+        this.lobby = m;
+        for (const p of m.players) this.players.set(p.id, p);
+        for (const id of [...this.players.keys()]) if (!m.players.find(p => p.id === id)) { this.players.delete(id); this.dropView(id); }
+        for (const p of m.players) { const v = this.views.get(p.id); if (v && v.color !== p.color) this.dropView(p.id); }
+        ui.lobby(m, this.myId);
+        break;
+      case 'round': this.loadMap(m.map, m.mode, m.lobby); ui.round(m); break;
+      case 'fx': for (const e of m.e) this.fxq.push([m.k, e]); break;
+      case 'hud': this.hud = m; ui.hudData(m, this); break;
+      case 'results': ui.results(m, this.myId); { const me = m.rows.find(r => r.id === this.myId); this.app.sfx.play(me && me.place === 1 ? 'win' : 'lose'); if (m.rows[0]) { const v = this.views.get(m.rows[0].id); if (v) { const p = v.meshes[1].position; this.fx.confetti(p.x, p.y + 1, p.z, 140); } } } break;
+      case 'full': ui.toast('That room is full (8 players).'); this.app.leave?.(); break;
+    }
+  }
+  onSnap(buf) {
+    const s = decode(buf);
+    const last = this.snaps[this.snaps.length - 1];
+    if (last && s.tick < last.tick) { this.snaps.length = 0; this.off = null; }
+    const now = performance.now() / 1000, sample = now - s.tick / 60;
+    if (this.off === null || sample < this.off) this.off = sample; else this.off += (sample - this.off) * 0.02;
+    this.snaps.push(s);
+    if (this.snaps.length > 90) this.snaps.shift();
+  }
+  // ------------------------------------------------ map
+  loadMap(mapId, mode, lobby) {
+    if (this.B) this.B.dispose();
+    for (const [id, v] of this.objViews) { this.scene.remove(v); disposeGroup(v); }
+    this.objViews.clear();
+    for (const m of this.markers) { this.scene.remove(m.mesh); m.mesh.geometry.dispose(); m.mesh.material.dispose(); }
+    this.markers = [];
+    this.fx.clear(); this.fxq.length = 0; this.snaps.length = 0; this.off = null;
+    this.mapId = mapId; this.mode = mode; this.isLobby = lobby;
+    this.def = MAPS[mapId];
+    this.B = new Builder(null, this.scene, this.engine.q.low);
+    this.inst = this.def.build(this.B, { mode, rng: mulberry(1) });
+    this.engine.applyTheme(this.def.theme);
+    this.hud = null; this.spectate = null;
+    const xf = (p) => this.inst.xform ? this.inst.xform(p) : p;
+    if (mode === 'koth') {
+      const mesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 3, 40, 1, true), new THREE.MeshBasicMaterial({ color: '#ffd32a', transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+      this.scene.add(mesh); this.markers.push({ mesh, kind: 'hill', xf });
+    }
+    if (mode === 'race') {
+      this.inst.cps.forEach((c, i) => {
+        const mesh = new THREE.Mesh(new THREE.TorusGeometry(c[3], 0.12, 8, 40), new THREE.MeshBasicMaterial({ color: '#2ed573', transparent: true, opacity: 0.5, depthWrite: false }));
+        mesh.rotation.x = Math.PI / 2; this.scene.add(mesh); this.markers.push({ mesh, kind: 'cp', i, xf });
+      });
+    }
+  }
+  dispose() {
+    if (this.B) this.B.dispose();
+    for (const [, v] of this.views) v.dispose(this.scene); this.views.clear();
+    for (const [, g] of this.objViews) { this.scene.remove(g); disposeGroup(g); } this.objViews.clear();
+    for (const m of this.markers) { this.scene.remove(m.mesh); m.mesh.geometry.dispose(); m.mesh.material.dispose(); }
+    this.markers = [];
+    this.fx.dispose();
+    document.getElementById('texts').innerHTML = '';
+  }
+  dropView(id) { const v = this.views.get(id); if (v) { v.dispose(this.scene); this.views.delete(id); } }
+  getView(id) {
+    let v = this.views.get(id);
+    if (!v) {
+      const p = this.players.get(id);
+      if (!p) return null;
+      v = new CharacterView(this.scene, p.color, p.name, this.engine.q.low);
+      v.color = p.color; v.tag.visible = id !== this.myId;
+      this.views.set(id, v);
+    }
+    return v;
+  }
+  me() { return this.cur && this.cur.get(this.myId); }
+  // ------------------------------------------------ per-frame
+  frame(dt) {
+    this.t += dt;
+    const app = this.app, input = app.input;
+    if (!this.snaps.length || !this.inst) { this.engine.render(); return; }
+    const now = performance.now() / 1000;
+    const rtick = (now - this.off - this.delay) * 60;
+    let a = this.snaps[0], b = a;
+    for (let i = 0; i < this.snaps.length; i++) {
+      if (this.snaps[i].tick <= rtick) { a = this.snaps[i]; b = this.snaps[i + 1] || a; } else break;
+    }
+    const ia = this.snaps.indexOf(a); if (ia > 1) this.snaps.splice(0, ia - 1);
+    const al = b === a ? 0 : Math.min(1, Math.max(0, (rtick - a.tick) / (b.tick - a.tick)));
+    this.rtick = rtick;
+    // map state
+    if (b.ms.length) { const ms = new Array(b.ms.length); for (let i = 0; i < ms.length; i++) ms[i] = a.ms.length === b.ms.length ? a.ms[i] + (b.ms[i] - a.ms[i]) * al : b.ms[i]; this.inst.apply(ms); }
+    this.inst.frame(dt, this.hud ? this.hud.pt : this.t, this);
+    // players
+    this.cur = new Map();
+    const seen = new Set();
+    for (const [id, pb] of b.pmap) {
+      const pa = a.pmap.get(id) || pb;
+      const v = this.getView(id); if (!v) continue;
+      seen.add(id);
+      const P = new Float32Array(NP * 3), Q = new Float32Array(NP * 4);
+      for (let i = 0; i < NP * 3; i++) P[i] = pa.P[i] + (pb.P[i] - pa.P[i]) * al;
+      for (let i = 0; i < NP; i++) { tq.fromArray(pa.Q, i * 4); tq2.fromArray(pb.Q, i * 4); tq.slerp(tq2, al); tq.toArray(Q, i * 4); }
+      const st = { id, flags: pb.flags, chg: pb.chg, ex: pb.ex, P, Q };
+      this.cur.set(id, st);
+      if (pb.flags & F.DEAD) { v.setVisible(false); continue; }
+      v.setVisible(true);
+      v.setPose(P, Q);
+      this.effects(id, v, st, dt);
+    }
+    for (const [id, v] of this.views) if (!seen.has(id)) v.setVisible(false);
+    // objects
+    for (const [id, ob] of b.objs) {
+      const oa = a.objs.get(id) || ob;
+      let g = this.objViews.get(id);
+      if (!g) { const def = OBJ_BY_ID[ob.type]; if (!def) continue; g = makeObjMesh(def.key); g.userData.type = def.key; this.scene.add(g); this.objViews.set(id, g); }
+      g.position.set(oa.p[0] + (ob.p[0] - oa.p[0]) * al, oa.p[1] + (ob.p[1] - oa.p[1]) * al, oa.p[2] + (ob.p[2] - oa.p[2]) * al);
+      tq.fromArray(oa.q); tq2.fromArray(ob.q); g.quaternion.copy(tq.slerp(tq2, al));
+      const u = g.userData;
+      if (u.spin) g.rotateY(this.t * 3);
+      if (u.trail) { this.fx.fire(g.position.x, g.position.y, g.position.z, u.type === 'meteor' ? 1.6 : 1); this.fx.trail(g.position.x, g.position.y, g.position.z, '#444', 1.2, 0.8); }
+      if (u.fuse && (ob.armed || u.type === 'bomb')) {
+        tv.set(0, 0.6, 0).applyQuaternion(g.quaternion).add(g.position);
+        if (Math.random() < 0.6) this.fx.sparks(tv.x, tv.y, tv.z, 1, '#ffd060', 2, 0.3, 0.1, -4);
+        if (u.type === 'bomb' && this.hud && this.hud.bl != null) { const s = 1 + Math.max(0, Math.sin(this.t * (4 + 30 / Math.max(1, this.hud.bl)))) * 0.15; g.scale.setScalar(s); }
+      }
+    }
+    for (const [id, g] of this.objViews) if (!b.objs.has(id)) { this.scene.remove(g); disposeGroup(g); this.objViews.delete(id); }
+    // events
+    while (this.fxq.length && this.fxq[0][0] <= rtick + 1) this.event(this.fxq.shift()[1]);
+    if (this.fxq.length > 400) this.fxq.splice(0, this.fxq.length - 400);
+    this.updateMarkers();
+    this.updateCamera(dt);
+    this.sendInput(now);
+    this.updateTexts();
+    app.ui.frame(this, dt);
+    this.fx.setScale(this.engine.pointScale);
+    this.fx.update(dt, this.camera);
+    this.engine.render();
+  }
+  effects(id, v, st, dt) {
+    const f = st.flags, P = st.P, mine = id === this.myId;
+    let vs = this.vstate.get(id);
+    if (!vs) { vs = { last: new THREE.Vector3(P[3], P[4], P[5]), vel: new THREE.Vector3(), step: 0, star: 0, ground: true, vy: 0, flash: 0 }; this.vstate.set(id, vs); }
+    tv.set(P[3], P[4], P[5]);
+    if (dt > 0) { vs.vel.subVectors(tv, vs.last).divideScalar(dt); }
+    vs.last.copy(tv);
+    const speed = vs.vel.length();
+    st.speed = speed;
+    const hs = Math.hypot(vs.vel.x, vs.vel.z);
+    // charging glow & swirl at hands
+    let flash = 0;
+    if (f & F.CHG) {
+      const c = st.chg;
+      flash = c * 0.5 + (c > 0.98 ? Math.sin(this.t * 30) * 0.2 : 0);
+      const col = new THREE.Color().setHSL(0.15 - c * 0.15, 1, 0.6 + (1 - c) * 0.3);
+      for (const i of [4, 6]) {
+        const ang = this.t * 12 + i, r = 0.25;
+        if (Math.random() < 0.3 + c) this.fx.trail(P[i * 3] + Math.cos(ang) * r, P[i * 3 + 1] - 0.1, P[i * 3 + 2] + Math.sin(ang) * r, col, 0.2 + c * 0.35, 0.3);
+      }
+    }
+    if (f & F.PROT) flash = Math.max(flash, 0.25 + Math.sin(this.t * 20) * 0.25);
+    if (Math.abs(flash - vs.flash) > 0.01) { v.flash(flash); vs.flash = flash; }
+    v.setFace((f & (F.STUN | F.HELD)) ? 1 : 0);
+    // dizzy stars
+    if (f & F.STUN) {
+      vs.star -= dt;
+      if (vs.star <= 0) { vs.star = 0.09; const a = this.t * 7; this.fx.star(P[6] + Math.cos(a) * 0.35, P[7] + 0.35, P[8] + Math.sin(a) * 0.35); }
+    }
+    // flying trails
+    if ((f & F.RAG) && speed > 9) {
+      this.fx.trail(P[3], P[4], P[5], v.color, 0.45, 0.4);
+      if (st.ex & 1) this.fx.fire(P[3], P[4], P[5], 1.2);
+      if (mine) this.shake = Math.max(this.shake, 0.05);
+    }
+    if (f & (F.DASH | F.KICK)) this.fx.trail(P[3], P[4], P[5], '#ffffff', 0.7, 0.3);
+    // footsteps & landings
+    const ground = !!(f & F.GROUND) && !(f & F.RAG);
+    if (ground && hs > 3) {
+      vs.step -= dt;
+      if (vs.step <= 0) { vs.step = 0.3; const fi = Math.random() < 0.5 ? 8 : 10; this.fx.dust(P[fi * 3], P[fi * 3 + 1] - 0.2, P[fi * 3 + 2], 2, 0.6); if (mine) this.app.sfx.play('step'); }
+    }
+    if (ground && !vs.ground && vs.vy < -6) { this.fx.dust(P[0], P[1] - 0.9, P[2], 6, 1.2); this.app.sfx.play('land', [P[0], P[1], P[2]], 0.5); }
+    vs.ground = ground; vs.vy = vs.vel.y;
+    if (st.ex & 2 && Math.random() < 0.3) this.fx.sparks(P[0] + (Math.random() - 0.5), P[1] - 0.9, P[2] + (Math.random() - 0.5), 1, '#ffd32a', 1.5, 0.6, 0.15, 2);
+    if (f & F.BOMB && Math.random() < 0.2) this.fx.sparks(P[6], P[7] + 0.4, P[8], 1, '#ff5533', 1.5, 0.4, 0.15, 1);
+    // first person: hide own head
+    if (mine) v.meshes[2].visible = !(this.app.input.fp && !(f & F.DEAD));
+  }
+  updateMarkers() {
+    const h = this.hud;
+    for (const m of this.markers) {
+      if (m.kind === 'hill') {
+        const hh = this.inst.hills[h?.hill ?? 0]; const p = m.xf(hh);
+        m.mesh.position.set(p[0], p[1] + 1.5, p[2]); m.mesh.scale.set(hh[3], 1, hh[3]);
+        m.mesh.material.opacity = 0.18 + Math.sin(this.t * 4) * 0.07;
+        if (Math.random() < 0.5) { const a = Math.random() * 6.28; this.fx.sparks(p[0] + Math.cos(a) * hh[3], p[1] + 0.1, p[2] + Math.sin(a) * hh[3], 1, '#ffd32a', 0.5, 1, 0.2, 3); }
+      } else {
+        const c = this.inst.cps[m.i], p = m.xf(c);
+        m.mesh.position.set(p[0], p[1] + 0.15, p[2]);
+        const myCp = h?.cp?.[this.myId]?.[1];
+        const next = myCp === m.i;
+        m.mesh.material.color.set(next ? '#2ed573' : '#ffffff');
+        m.mesh.material.opacity = next ? 0.85 : 0.18;
+        m.mesh.scale.setScalar(next ? 1 + Math.sin(this.t * 6) * 0.06 : 1);
+        if (next && Math.random() < 0.6) this.fx.sparks(p[0], p[1] + 0.2, p[2], 1, '#7bed9f', 1, 1.4, 0.25, 4);
+      }
+    }
+  }
+  // ------------------------------------------------ camera
+  nextSpectate() {
+    const alive = [...(this.cur || new Map()).values()].filter(s => !(s.flags & F.DEAD) && s.id !== this.myId).map(s => s.id);
+    if (!alive.length) return;
+    const i = alive.indexOf(this.spectate);
+    this.spectate = alive[(i + 1) % alive.length];
+  }
+  updateCamera(dt) {
+    const input = this.app.input, cam = this.camera;
+    const me = this.me();
+    const meAlive = me && !(me.flags & F.DEAD);
+    let follow = meAlive ? me : null;
+    this.spectating = !meAlive;
+    if (!follow) {
+      if (this.spectate == null || !this.cur.get(this.spectate) || (this.cur.get(this.spectate).flags & F.DEAD)) this.nextSpectate();
+      follow = this.cur.get(this.spectate);
+    }
+    const d = tv2.set(Math.sin(input.yaw) * Math.cos(input.pitch), Math.sin(input.pitch), Math.cos(input.yaw) * Math.cos(input.pitch));
+    if (follow) {
+      const P = follow.P;
+      tv.set(P[3], P[4], P[5]);
+      const k = 1 - Math.exp(-(follow.flags & F.RAG ? 10 : 22) * dt);
+      if (this.camT.distanceTo(tv) > 15) this.camT.copy(tv); else this.camT.lerp(tv, k);
+    }
+    const fp = input.fp && meAlive;
+    if (fp) {
+      const P = me.P;
+      cam.position.set(P[6], P[7] + 0.05, P[8]).addScaledVector(d, 0.22);
+    } else {
+      cam.position.copy(this.camT).add(tv.set(0, 0.75, 0)).addScaledVector(d, -input.zoom);
+      // keep the camera above lava/water so it doesn't clip under the world
+      const ky = this.inst.killY ? this.inst.killY(this.hud?.pt || 0) : -50;
+      if (cam.position.y < ky + 0.5) cam.position.y = ky + 0.5;
+    }
+    if (this.shake > 0) {
+      const s = this.shake * this.app.settings.shake;
+      cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s; cam.position.z += (Math.random() - 0.5) * s;
+      this.shake = Math.max(0, this.shake - dt * 2.5);
+    }
+    tv.copy(cam.position).add(d); cam.lookAt(tv);
+    const fast = me && (me.flags & F.RAG) && me.speed > 8 ? Math.min(14, (me.speed - 8) * 1.2) : 0;
+    const fov = this.engine.baseFov + fast + (me && (me.flags & F.DASH) ? 8 : 0);
+    if (Math.abs(cam.fov - fov) > 0.1) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 8); cam.updateProjectionMatrix(); }
+    this.engine.follow(this.camT);
+    const l = this.app.sfx.listener; l.x = cam.position.x; l.y = cam.position.y; l.z = cam.position.z;
+  }
+  sendInput(now) {
+    const input = this.app.input;
+    const [mx, mz] = input.move();
+    const fp = input.fp ? 1 : 0;
+    const msg = { t: 'i', mx: +mx.toFixed(2), mz: +mz.toFixed(2), yaw: +input.yaw.toFixed(3), pitch: +(fp ? input.pitch : input.pitch + 0.28).toFixed(3), b: input.buttons(), fp };
+    const key = msg.b + ',' + msg.mx + ',' + msg.mz + ',' + fp;
+    const me = this.me();
+    input.syncHolding(!!(me && me.flags & F.HOLD));
+    if (!this.app.remote || key !== this.lastInput || now - this.lastSend > 0.05) {
+      this.lastInput = key; this.lastSend = now;
+      this.app.send(msg);
+    }
+  }
+  // ------------------------------------------------ floating text
+  text(str, x, y, z, cls = '') {
+    const el = document.createElement('div');
+    el.className = 'wtext ' + cls; el.textContent = str;
+    document.getElementById('texts').appendChild(el);
+    this.texts.push({ el, p: new THREE.Vector3(x, y, z), t: 0, rot: (Math.random() - 0.5) * 24 });
+    if (this.texts.length > 14) { const o = this.texts.shift(); o.el.remove(); }
+  }
+  updateTexts() {
+    const w = innerWidth / 2, h = innerHeight / 2;
+    for (let i = this.texts.length - 1; i >= 0; i--) {
+      const o = this.texts[i];
+      o.t += 1 / 60;
+      if (o.t > 1.1) { o.el.remove(); this.texts.splice(i, 1); continue; }
+      tv.copy(o.p); tv.y += o.t * 1.2; tv.project(this.camera);
+      if (tv.z > 1) { o.el.style.display = 'none'; continue; }
+      o.el.style.display = '';
+      const s = o.t < 0.12 ? 0.4 + o.t / 0.12 * 0.9 : 1.3 - Math.min(0.3, (o.t - 0.12));
+      o.el.style.transform = `translate(${tv.x * w + w}px,${-tv.y * h + h}px) translate(-50%,-50%) rotate(${o.rot}deg) scale(${s})`;
+      o.el.style.opacity = o.t > 0.8 ? (1.1 - o.t) / 0.3 : 1;
+    }
+  }
+  near(x, y, z, r = 14) { return this.camera.position.distanceTo(tv.set(x, y, z)) < r; }
+  name(id) { const p = this.players.get(id); return p ? p.name : '???'; }
+  // ------------------------------------------------ discrete events
+  event(e) {
+    const fx = this.fx, sfx = this.app.sfx, ui = this.app.ui, [k] = e;
+    const P = (i) => [e[i], e[i + 1], e[i + 2]];
+    switch (k) {
+      case 'jump': fx.dust(e[1], e[2], e[3], 4, 0.7); sfx.play('jump', P(1), 0.7); break;
+      case 'djump': fx.ring(e[1], e[2], e[3], 1.2, '#ffffff', 0.35); fx.sparks(e[1], e[2], e[3], 8, '#bff', 3, 0.4, 0.15); sfx.play('djump', P(1)); break;
+      case 'land': fx.dust(e[1], e[2], e[3], 10, 1.6); fx.ring(e[1], e[2] + 0.05, e[3], 2, '#e8dcc0', 0.4, 0.5); sfx.play('land', P(1)); break;
+      case 'grab': fx.sparks(e[1], e[2], e[3], 6, '#ffffff', 3, 0.25, 0.15); sfx.play('grab', P(1)); break;
+      case 'throw': {
+        const c = e[4];
+        fx.ring(e[1], e[2], e[3], 1 + c * 2.5, c > 0.9 ? '#ff7a3d' : '#ffffff', 0.35);
+        fx.sparks(e[1], e[2], e[3], 6 + c * 20, c > 0.9 ? '#ff9a3d' : '#ffffff', 4 + c * 6, 0.4, 0.15);
+        sfx.play('throw', P(1), 0.6 + c * 0.6);
+        if (c > 0.75) this.text(YEET_WORDS[Math.floor(Math.random() * YEET_WORDS.length)], e[1], e[2] + 0.8, e[3], c > 0.97 ? 'big hot' : 'hot');
+        if (e[6]) this.text('GIANT SWING!', e[1], e[2] + 1.4, e[3], 'hot');
+        if (e[5] === this.myId) this.shake = Math.max(this.shake, 0.15 + c * 0.25);
+        break;
+      }
+      case 'push': {
+        const yaw = e[4], c = e[5], n = 6 + c * 16;
+        for (let i = 0; i < n; i++) { const a = yaw + (Math.random() - 0.5) * 1.2, sp = 5 + c * 10; fx.norm.add(e[1], e[2], e[3], Math.sin(a) * sp, (Math.random() - 0.3) * 2, Math.cos(a) * sp, 0.3, 0.3, 0.9, new THREE.Color('#ffffff'), 0, 6, 0.5); }
+        sfx.play('push', P(1), 0.6 + c * 0.5);
+        break;
+      }
+      case 'hit': {
+        const m = e[4];
+        fx.sparks(e[1], e[2], e[3], 8 + m * 8, '#ffe866', 4 + m * 3, 0.4, 0.2, -8);
+        fx.ring(e[1], e[2], e[3], 0.8 + m * 0.6, '#ffffff', 0.25);
+        sfx.play('hit', P(1), Math.min(1.2, 0.5 + m * 0.3));
+        if (m > 1.4 && Math.random() < 0.6) this.text(HIT_WORDS[Math.floor(Math.random() * HIT_WORDS.length)], e[1], e[2] + 0.5, e[3]);
+        if (this.near(e[1], e[2], e[3], 8)) this.shake = Math.max(this.shake, Math.min(0.5, m * 0.15));
+        break;
+      }
+      case 'bump': fx.puff(e[1], e[2], e[3], 4, '#ffffff', 0.2, 2, 0.3, 0.2, 0.6); sfx.play('bonk', P(1), 0.4); break;
+      case 'bonk': fx.sparks(e[1], e[2], e[3], 10, '#ffe866', 5, 0.4, 0.2); sfx.play('bonk', P(1)); this.text('BONK!', e[1], e[2] + 0.6, e[3]); break;
+      case 'boom': fx.explosion(e[1], e[2], e[3], e[4], e[5]); sfx.play('boom', P(1), 1.2); if (this.near(e[1], e[2], e[3], 25)) this.shake = Math.max(this.shake, 0.8 * (1 - this.camera.position.distanceTo(tv.set(e[1], e[2], e[3])) / 25)); if (e[5] === 0 && Math.random() < 0.5) this.text('KABOOM!', e[1], e[2] + 1, e[3], 'big hot'); break;
+      case 'shock': fx.ring(e[1], e[2], e[3], e[4], '#ffffff', 0.5); fx.ring(e[1], e[2], e[3], e[4] * 0.6, '#ffd080', 0.4); fx.dust(e[1], e[2], e[3], 24, 2.2); fx.chunks(e[1], e[2], e[3], 10, ['#8a7a66', '#6b5d4c'], 6, 0.18); sfx.play('shock', P(1)); if (this.near(e[1], e[2], e[3], 15)) this.shake = Math.max(this.shake, 0.6); this.text('SLAM!', e[1], e[2] + 1, e[3], 'hot'); break;
+      case 'clap': fx.ring(e[1], e[2], e[3], e[4], '#9be7ff', 0.45); fx.ring(e[1], e[2] + 0.6, e[3], e[4] * 0.8, '#ffffff', 0.35); fx.sparks(e[1], e[2], e[3], 30, '#cdf3ff', 8, 0.4, 0.18, 0); sfx.play('clap', P(1)); if (this.near(e[1], e[2], e[3], 12)) this.shake = Math.max(this.shake, 0.4); this.text('CLAP!', e[1], e[2] + 1, e[3]); break;
+      case 'kick': sfx.play('kick', P(1)); fx.ring(e[1], e[2], e[3], 1.5, '#ffffff', 0.3); if (e[4] > 0.8) this.text('HIYAAA!', e[1], e[2] + 1, e[3], 'hot'); break;
+      case 'dash': sfx.play('dash', P(1)); fx.puff(e[1], e[2] - 0.8, e[3], 8, '#ffffff', 0.3, 3, 0.4, 0.3, 1); break;
+      case 'poundstart': sfx.play('whistle', P(1)); break;
+      case 'die': {
+        const [x, y, z] = P(1), cause = e[4], id = e[5];
+        if (cause === 'lava') { for (let i = 0; i < 6; i++) fx.fire(x, y + 0.3, z, 2); fx.explosion(x, y, z, 2, 1); sfx.play('sizzle', [x, y, z]); }
+        else if (cause === 'water') { fx.splash(x, y, z, 1.4); sfx.play('splash', [x, y, z]); }
+        else { fx.sparks(x, y, z, 20, '#ffffff', 5, 0.8, 0.2, 0); }
+        if (id === this.myId && !this.isLobby) ui.big('YOU GOT YEETED!', 'Spectating — click/tap to switch player', 'bad');
+        break;
+      }
+      case 'ko': {
+        const [, killer, victim, cause, bonus, giant] = e;
+        ui.feed(killer >= 0 ? this.name(killer) : null, this.name(victim), cause, killer >= 0 ? this.players.get(killer)?.color : null, this.players.get(victim)?.color, CAUSE_TXT[cause] || 'was yeeted');
+        if (killer === this.myId && !this.isLobby) {
+          sfx.play('ko');
+          ui.pop(giant ? `🗡️ GIANT SLAYER! +$${bonus}` : `💥 KO! +$${bonus}`, giant ? 'gold' : '');
+          if (giant) fx.confetti(this.camT.x, this.camT.y + 1, this.camT.z, 60);
+        }
+        break;
+      }
+      case 'spawn': fx.sparks(e[1], e[2] + 0.5, e[3], 14, '#ffffff', 2, 0.8, 0.2, 3); fx.ring(e[1], e[2] + 0.05, e[3], 1.5, '#ffffff', 0.5); break;
+      case 'pad': fx.ring(e[1], e[2], e[3], 2, '#00e5ff', 0.4); fx.sparks(e[1], e[2], e[3], 16, '#7ff5ff', 4, 0.6, 0.2, 2); sfx.play('pad', P(1)); break;
+      case 'erupt': for (let i = 0; i < 20; i++) fx.smoke(e[1], e[2], e[3], 5, '#3a2a26', 6, [0, 6, 0]); for (let i = 0; i < 12; i++) fx.fire(e[1] + (Math.random() - 0.5) * 4, e[2], e[3], 3); sfx.play('rumble', null, 0.8); this.shake = Math.max(this.shake, 0.35); break;
+      case 'cannon': fx.puff(e[1], e[2], e[3], 18, '#dddddd', 1, 3, 1.5, 1, 3, 1, 0.7); fx.flashAt(e[1], e[2], e[3], 5); sfx.play('cannon', null, 0.6); break;
+      case 'crack': fx.chunks(e[1], e[2], e[3], 10, ['#e6f7ff', '#bfe6fb'], 4, 0.25); sfx.play('crack', P(1)); break;
+      case 'splash': fx.splash(e[1], e[2], e[3], e[4] || 1); sfx.play('splash', P(1), 0.5); break;
+      case 'sizzle': fx.puff(e[1], e[2], e[3], 8, '#eeeeee', 0.4, 2, 1, 0.5, 1.6, 1.5, 0.5); sfx.play('sizzle', P(1), 0.4); break;
+      case 'pop': fx.sparks(e[1], e[2], e[3], 10, '#ffffff', 3, 0.5, 0.15, 0); sfx.play('pop', P(1), 0.4); break;
+      case 'slip': this.text('WHOOPS!', e[1], e[2] + 1.2, e[3]); sfx.play('squeak', P(1)); break;
+      case 'slap': this.text('SLAP!', e[1], e[2] + 0.8, e[3], 'hot'); sfx.play('slap', P(1)); break;
+      case 'squeak': sfx.play('squeak', P(1)); this.text('SQUEAK!', e[1], e[2] + 0.6, e[3]); break;
+      case 'boing': sfx.play('boing', P(1)); this.text('BOING!', e[1], e[2] + 0.8, e[3]); break;
+      case 'coin': fx.sparks(e[1], e[2], e[3], 10, '#ffd700', 3, 0.5, 0.2, 0); sfx.play('coin', P(1), e[4] === this.myId ? 1 : 0.4); break;
+      case 'spill': fx.sparks(e[1], e[2], e[3], 20, '#ffd700', 5, 0.6, 0.2, -6); this.text(`-${e[4]} 🪙`, e[1], e[2] + 1, e[3], 'gold'); break;
+      case 'cp': if (e[4] === this.myId) { sfx.play('ding'); ui.pop('✅ Checkpoint!'); fx.ring(e[1], e[2] + 0.2, e[3], 3, '#2ed573', 0.5); } break;
+      case 'lap': if (e[4] === this.myId) { sfx.play('ding'); ui.pop('🏁 FINAL LAP!', 'gold'); } break;
+      case 'finish': fx.confetti(e[1], e[2], e[3], 80); if (e[4] === this.myId) { sfx.play('win'); ui.big(`FINISHED #${e[5]}!`, '', 'good'); } break;
+      case 'bombpass': sfx.play('pop', P(1)); if (e[4] === this.myId) ui.pop('💣 YOU HAVE THE BOMB! PASS IT!', 'bad'); else this.text('HOT POTATO!', e[1], e[2] + 1.5, e[3], 'hot'); break;
+      case 'count': if (e[1] > 0) { ui.big(String(e[1]), '', 'count'); sfx.play('count'); } else { ui.big('GO!', '', 'go'); sfx.play('go'); } break;
+      case 'ann': ui.announce(e[1], e[2]); if (/MAYDAY|LAVA|STORM/.test(e[1])) sfx.play('alarm'); else if (/TURBULENCE/.test(e[1])) this.shake = Math.max(this.shake, 0.5); break;
+      case 'shake': this.shake = Math.max(this.shake, e[1]); break;
+      case 'buy': if (e[1] === this.myId) sfx.play('buy'); break;
+      case 'struggle': fx.sparks(e[1], e[2], e[3], 2, '#9be7ff', 2, 0.3, 0.12); sfx.play('struggle', P(1), 0.5); break;
+      case 'escape': fx.ring(e[1], e[2], e[3], 1.4, '#9be7ff', 0.35); this.text('ESCAPED!', e[1], e[2] + 0.8, e[3]); break;
+    }
+  }
+}

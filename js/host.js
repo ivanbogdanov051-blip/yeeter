@@ -1,0 +1,219 @@
+// Authoritative server that runs on the host's browser: lobby, votes, shop, money and round flow.
+import { Sim } from './sim.js';
+import { VOTE_MAPS } from './maps.js';
+import { TICK, SNAP_EVERY, MAX_PLAYERS, START_MONEY, PLACE_MONEY, KO_MONEY, UPGRADES, MOVES, MODES, UP_MAX,
+  COLORS, BOT_NAMES, upCost, power } from './config.js';
+
+export class Server {
+  constructor(code) {
+    this.code = code;
+    this.players = new Map();
+    this.links = new Map();      // id -> { send(msg), remote: bool }
+    this.nextId = 1;
+    this.phase = 'lobby';
+    this.round = 0;
+    this.acc = 0;
+    this.fxq = [];
+    this.auto = -1;
+    this.dirty = true;
+    this.timer = 0;
+    this.lastMap = null;
+    this.botLevel = 'normal';
+    this.loadLobby();
+  }
+  // ------------------------------------------------ connections
+  join(hello, send, remote) {
+    if (hello.spectate) { const id = this.nextId++; this.links.set(id, { send, remote }); send({ t: 'welcome', id, code: this.code }); send({ t: 'round', map: this.sim.mapId, mode: this.sim.modeId, lobby: this.sim.lobby }); return id; }
+    const humans = [...this.players.values()].filter(p => !p.bot);
+    if (this.players.size >= MAX_PLAYERS) {
+      const bot = [...this.players.values()].find(p => p.bot);
+      if (!bot || humans.length >= MAX_PLAYERS) { send({ t: 'full' }); return -1; }
+      this.removePlayer(bot.id);
+    }
+    const id = this.nextId++;
+    const info = this.makeInfo(id, String(hello.name || 'Player').slice(0, 16), hello.color || COLORS[id % COLORS.length], false);
+    this.players.set(id, info);
+    this.links.set(id, { send, remote });
+    send({ t: 'welcome', id, code: this.code });
+    send({ t: 'round', map: this.sim.mapId, mode: this.sim.modeId, lobby: this.sim.lobby });
+    if (this.sim.lobby) this.sim.addActor(info);
+    this.fx(['ann', `${info.name} joined!`, '']);
+    this.dirty = true;
+    return id;
+  }
+  leave(id) {
+    if (!this.players.has(id)) return;
+    const p = this.players.get(id);
+    this.removePlayer(id);
+    this.fx(['ann', `${p.name} left`, '']);
+  }
+  removePlayer(id) {
+    this.players.delete(id); this.links.delete(id);
+    this.sim.removeActor(id);
+    this.dirty = true;
+  }
+  makeInfo(id, name, color, bot) {
+    return { id, name, color, bot, money: START_MONEY, up: { str: 0, spd: 0, jmp: 0, bal: 0, grip: 0 }, moves: [], spent: 0, wins: 0, kos: 0, vMap: null, vMode: null };
+  }
+  addBot() {
+    if (this.players.size >= MAX_PLAYERS) return;
+    const used = new Set([...this.players.values()].map(p => p.name));
+    const name = BOT_NAMES.filter(n => !used.has(n))[Math.floor(Math.random() * 8)] || 'Bot ' + this.nextId;
+    const usedC = new Set([...this.players.values()].map(p => p.color));
+    const cols = COLORS.filter(c => !usedC.has(c));
+    const id = this.nextId++;
+    const info = this.makeInfo(id, name, cols[Math.floor(Math.random() * cols.length)] || COLORS[id % COLORS.length], true);
+    info.vMap = VOTE_MAPS[Math.floor(Math.random() * VOTE_MAPS.length)];
+    info.vMode = Object.keys(MODES)[Math.floor(Math.random() * 5)];
+    this.players.set(id, info);
+    if (this.sim.lobby) this.sim.addActor(info);
+    this.dirty = true;
+  }
+  // ------------------------------------------------ messages from clients
+  onMessage(id, m) {
+    const p = this.players.get(id); if (!p) return;
+    switch (m.t) {
+      case 'i': this.sim.setInput(id, m); break;
+      case 'vote':
+        if (m.kind === 'map' && VOTE_MAPS.includes(m.v)) p.vMap = m.v;
+        if (m.kind === 'mode' && MODES[m.v]) p.vMode = m.v;
+        this.dirty = true; break;
+      case 'buy': this.buy(p, m.item); break;
+      case 'start': if (this.isHost(id) && this.phase === 'lobby') this.startRound(); break;
+      case 'bots':
+        if (!this.isHost(id)) break;
+        if (m.d > 0) this.addBot();
+        else { const b = [...this.players.values()].reverse().find(x => x.bot); if (b) this.removePlayer(b.id); }
+        break;
+      case 'botlvl': if (this.isHost(id) && ['easy', 'normal', 'hard'].includes(m.v)) { this.botLevel = m.v; this.dirty = true; } break;
+      case 'emote': this.fx(['emote', id, m.e | 0]); break;
+    }
+  }
+  isHost(id) { return this.links.get(id) && !this.links.get(id).remote; }
+  buy(p, item) {
+    if (this.phase === 'round' && !this.sim.lobby) return;
+    if (UPGRADES[item]) {
+      const lv = p.up[item] || 0, c = upCost(lv);
+      if (lv >= UP_MAX || p.money < c) return;
+      p.money -= c; p.spent += c; p.up[item] = lv + 1;
+    } else if (MOVES[item]) {
+      if (p.moves.includes(item) || p.money < MOVES[item].cost) return;
+      p.money -= MOVES[item].cost; p.spent += MOVES[item].cost; p.moves.push(item);
+    } else return;
+    this.fx(['buy', p.id, item]);
+    this.dirty = true;
+  }
+  botShop(p) {
+    const items = [...Object.keys(UPGRADES), ...Object.keys(MOVES)];
+    for (let n = 0; n < 6; n++) {
+      if (Math.random() < 0.25) break;
+      const it = items[Math.floor(Math.random() * items.length)];
+      const cost = UPGRADES[it] ? upCost(p.up[it]) : (p.moves.includes(it) ? Infinity : MOVES[it].cost);
+      if (cost <= p.money * 0.9) this.buy(p, it);
+    }
+    p.vMap = VOTE_MAPS[Math.floor(Math.random() * VOTE_MAPS.length)];
+    p.vMode = Object.keys(MODES)[Math.floor(Math.random() * 5)];
+  }
+  // ------------------------------------------------ flow
+  loadLobby() {
+    if (this.sim) this.sim.dispose();
+    this.sim = new Sim(this, 'playground', 'lobby', (Math.random() * 1e9) | 0);
+    this.phase = 'lobby';
+    for (const p of this.players.values()) { this.sim.addActor(p); if (p.bot) this.botShop(p); }
+    this.broadcast({ t: 'round', map: 'playground', mode: 'lobby', lobby: true });
+    this.auto = this.round > 0 ? 35 : -1;
+    this.dirty = true;
+  }
+  tally(kind, list) {
+    const counts = {};
+    for (const p of this.players.values()) { const v = kind === 'map' ? p.vMap : p.vMode; if (v) counts[v] = (counts[v] || 0) + 1; }
+    let best = [], bc = 0;
+    for (const k of list) { const c = counts[k] || 0; if (c > bc) { bc = c; best = [k]; } else if (c === bc && c > 0) best.push(k); }
+    if (!best.length) best = list;
+    return best[Math.floor(Math.random() * best.length)];
+  }
+  startRound() {
+    const map = this.tally('map', VOTE_MAPS);
+    const mode = this.tally('mode', Object.keys(MODES));
+    this.round++;
+    this.sim.dispose();
+    this.sim = new Sim(this, map, mode, (Math.random() * 1e9) | 0);
+    this.phase = 'round';
+    this.earn = {}; this.notes = {};
+    for (const p of this.players.values()) { this.earn[p.id] = 0; this.notes[p.id] = []; this.sim.addActor(p); }
+    this.broadcast({ t: 'round', map, mode, lobby: false });
+    this.auto = -1; this.dirty = true;
+  }
+  onKO(killer, victim, cause, lobby) {
+    const v = this.players.get(victim), k = killer != null ? this.players.get(killer) : null;
+    let bonus = 0, giant = 0;
+    if (!lobby && k && v) {
+      k.kos++;
+      bonus = KO_MONEY;
+      const pk = power(k), pv = power(v);
+      if (pv > pk * 1.2) { giant = 1; bonus += 150 + Math.round((pv - pk) * 0.6); this.notes[k.id]?.push(`Giant Slayer vs ${v.name} +$${bonus}`); }
+      k.money += bonus; if (this.earn) this.earn[k.id] = (this.earn[k.id] || 0) + bonus;
+      this.dirty = true;
+    }
+    this.fx(['ko', killer ?? -1, victim, cause, bonus, giant]);
+  }
+  onRoundEnd(rank) {
+    const rows = [];
+    const powers = rank.map(id => this.players.get(id)).filter(Boolean).map(power);
+    const minP = Math.min(...powers);
+    rank.forEach((id, i) => {
+      const p = this.players.get(id); if (!p) return;
+      let m = PLACE_MONEY[i] ?? 100;
+      const notes = this.notes[id] || [];
+      if (i === 0) {
+        p.wins++;
+        if (rank.length > 2 && power(p) === minP && powers.some(x => x > minP)) { m += 250; notes.push('Underdog win +$250'); }
+        // beat stronger players: bonus for each stronger player finishing below you
+      }
+      let beat = 0;
+      for (let j = i + 1; j < rank.length; j++) { const o = this.players.get(rank[j]); if (o && power(o) > power(p) * 1.2) beat += Math.round((power(o) - power(p)) * 0.25); }
+      if (beat > 0) { beat = Math.min(beat, 600); m += beat; notes.push(`Outplaced stronger players +$${beat}`); }
+      p.money += m;
+      rows.push({ id, name: p.name, color: p.color, place: i + 1, earn: m + (this.earn[id] || 0), notes, money: p.money, bot: p.bot });
+    });
+    this.dirty = true;
+    this.resultsAt = this.sim.t + 2.2;
+    this.pendingResults = rows;
+  }
+  // ------------------------------------------------ outgoing
+  fx(e) { this.fxq.push(e); }
+  broadcast(m) { for (const l of this.links.values()) l.send(m); }
+  lobbyMsg() {
+    return {
+      t: 'lobby', phase: this.phase, code: this.code, auto: this.auto, round: this.round, botLevel: this.botLevel,
+      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, bot: p.bot, money: p.money, up: p.up, moves: p.moves, wins: p.wins, kos: p.kos, power: power(p), vMap: p.vMap, vMode: p.vMode, host: this.isHost(p.id) })),
+    };
+  }
+  // ------------------------------------------------ loop
+  update(realDt) {
+    this.acc = Math.min(this.acc + realDt, 0.25);
+    while (this.acc >= TICK) { this.acc -= TICK; this.tickOnce(); }
+  }
+  tickOnce() {
+    const sim = this.sim;
+    let scale = 1;
+    if (sim.slowmo > 0) { sim.slowmo -= TICK; scale = 0.3; }
+    sim.step(TICK * scale);
+    const snap = sim.writeSnap();
+    for (const l of this.links.values()) if (!l.remote || sim.tick % SNAP_EVERY === 0) l.send(snap);
+    if (this.fxq.length) { const m = { t: 'fx', k: sim.tick, e: this.fxq }; this.fxq = []; this.broadcast(m); }
+    if (sim.tick % 15 === 0) this.broadcast({ ...sim.hud(), t: 'hud' });
+    // flow timers
+    if (this.phase === 'lobby' && this.auto > 0) {
+      this.auto -= TICK;
+      if (this.auto <= 0) { this.startRound(); return; }
+      if (sim.tick % 60 === 0) this.dirty = true;
+    }
+    if (this.phase === 'round' && this.pendingResults && sim.t >= this.resultsAt) {
+      this.broadcast({ t: 'results', rows: this.pendingResults, map: sim.mapId, mode: sim.modeId });
+      this.pendingResults = null; this.phase = 'results'; this.timer = 9;
+    }
+    if (this.phase === 'results') { this.timer -= TICK; if (this.timer <= 0) { this.loadLobby(); return; } }
+    if (this.dirty) { this.dirty = false; this.broadcast(this.lobbyMsg()); }
+  }
+}

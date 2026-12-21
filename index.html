@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#ff5e3a">
+<title>YEETER — Ragdoll Brawl</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
+} }
+</script>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="texts"></div>
+
+<!-- MAIN MENU -->
+<div id="menu" class="screen">
+  <div class="menu-card">
+    <h1 class="logo"><span>Y</span><span>E</span><span>E</span><span>T</span><span>E</span><span>R</span></h1>
+    <p class="tag">Ragdoll brawl. Grab people. Throw them off the map.</p>
+    <label class="lbl" for="name">Your name</label>
+    <input id="name" maxlength="16" placeholder="Wobbly Pete" autocomplete="off">
+    <span class="lbl">Your color</span>
+    <div id="swatches"></div>
+    <div class="row">
+      <button id="bSolo" class="btn big">🤖 Play vs Bots</button>
+      <button id="bHost" class="btn big alt">🌐 Host Online</button>
+    </div>
+    <div class="row join">
+      <input id="code" maxlength="5" placeholder="ROOM CODE" autocomplete="off">
+      <button id="bJoin" class="btn alt2">Join</button>
+    </div>
+    <div class="row small">
+      <button id="bSettings" class="btn ghost">⚙️ Settings</button>
+      <button id="bHelp" class="btn ghost">❓ How to play</button>
+    </div>
+    <p id="menuMsg" class="msg"></p>
+  </div>
+  <div id="preview"></div>
+</div>
+
+<!-- SETTINGS -->
+<div id="settings" class="modal hidden">
+  <div class="modal-card">
+    <h2>Settings</h2>
+    <label>Graphics <select id="sQuality"><option value="low">Low (fastest)</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+    <label>Mouse / touch sensitivity <input id="sSens" type="range" min="0.3" max="2.5" step="0.1"></label>
+    <label>Field of view <input id="sFov" type="range" min="60" max="95" step="1"></label>
+    <label>Volume <input id="sVol" type="range" min="0" max="1" step="0.05"></label>
+    <label>Screen shake <input id="sShake" type="range" min="0" max="1.5" step="0.1"></label>
+    <label class="chk"><input id="sInvert" type="checkbox"> Invert look Y</label>
+    <label class="chk"><input id="sToggle" type="checkbox"> Tap to grab (toggle instead of hold)</label>
+    <label class="chk"><input id="sFps" type="checkbox"> Show FPS</label>
+    <p class="hint">Graphics changes apply on the next map load.</p>
+    <button class="btn" data-close>Done</button>
+  </div>
+</div>
+
+<!-- HELP -->
+<div id="help" class="modal hidden">
+  <div class="modal-card wide">
+    <h2>How to play</h2>
+    <div class="help-grid">
+      <div><h3>🖱️ Keyboard & mouse</h3>
+        <p><b>WASD</b> move · <b>Mouse</b> look · <b>Space</b> jump</p>
+        <p><b>Left click / E</b> (hold) grab — let go to drop</p>
+        <p><b>Right click / R</b> hold to charge, release to throw (or push if empty-handed)</p>
+        <p><b>Shift</b> dash · <b>F</b> dropkick · <b>Q</b> thunder clap · <b>C</b> ground pound (moves you buy)</p>
+        <p><b>V</b> first/third person · <b>Wheel</b> zoom · <b>Tab</b> shop & vote</p></div>
+      <div><h3>📱 Touch</h3>
+        <p>Left side: move stick · right side: drag to look</p>
+        <p><b>✊</b> grab (tap) · <b>💥</b> hold to charge throw/push · <b>⤒</b> jump</p>
+        <p>Bought moves get their own buttons.</p></div>
+      <div><h3>🏆 Winning</h3>
+        <p>You can't hurt anyone — but you can throw them off the map, into lava, into the sea…</p>
+        <p>Grabbed? <b>Mash jump</b> to wriggle free.</p>
+        <p>Earn cash by placement and knockouts. Beat someone stronger (who spent more) for a <b>huge bonus</b>.</p>
+        <p>Spend it between rounds on upgrades and new moves. Everyone votes on the next map & mode.</p></div>
+    </div>
+    <button class="btn" data-close>Let's go</button>
+  </div>
+</div>
+
+<!-- LOBBY / SHOP / VOTE PANEL -->
+<div id="panel" class="hidden">
+  <div class="panel-head">
+    <div class="room"><span id="roomLbl">Room</span> <b id="roomCode">—</b> <button id="bCopy" class="btn tiny ghost">Copy link</button></div>
+    <div id="autoT" class="auto"></div>
+    <div class="host-ctl">
+      <span id="botCtl"><button id="bBotMinus" class="btn tiny ghost">− bot</button><button id="bBotPlus" class="btn tiny ghost">+ bot</button>
+        <select id="botLvl" title="Bot difficulty"><option value="easy">Bots: Easy</option><option value="normal">Bots: Normal</option><option value="hard">Bots: Hard</option></select></span>
+      <button id="bStart" class="btn">▶ Start round</button>
+    </div>
+    <button id="bClose" class="btn tiny ghost close">✕ Play around</button>
+  </div>
+  <div class="tabs"><button data-tab="vote" class="on">Vote</button><button data-tab="shop">Shop <b id="money2"></b></button><button data-tab="players">Players</button></div>
+  <div class="panel-body">
+    <section id="tVote" class="tab on">
+      <h3>Map</h3><div id="maps" class="cards"></div>
+      <h3>Mode</h3><div id="modes" class="cards"></div>
+    </section>
+    <section id="tShop" class="tab">
+      <div class="wallet">💰 <b id="money">$0</b> <span id="powerLbl"></span></div>
+      <h3>Upgrades</h3><div id="ups" class="cards shop"></div>
+      <h3>Moves</h3><div id="moves" class="cards shop"></div>
+    </section>
+    <section id="tPlayers" class="tab"><div id="plist"></div></section>
+  </div>
+</div>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div id="topbar"><span id="modeLbl"></span><span id="timer"></span><span id="info"></span></div>
+  <div id="board"></div>
+  <div id="feed"></div>
+  <div id="cross"><i></i></div>
+  <div id="charge"><i></i></div>
+  <div id="wallet">💰 <b id="hudMoney">$0</b></div>
+  <div id="hint"></div>
+  <div id="ann"><b></b><small></small></div>
+  <div id="big"></div>
+  <div id="pops"></div>
+  <div id="spec"></div>
+  <div id="fps"></div>
+  <button id="bMenu" class="btn tiny ghost">☰ Shop / Vote</button>
+</div>
+
+<!-- RESULTS -->
+<div id="results" class="hidden"><div class="res-card"><h2 id="resTitle">Results</h2><div id="resRows"></div><p class="hint" id="resNext">Shop & vote coming up…</p></div></div>
+
+<!-- TOUCH CONTROLS -->
+<div id="touch">
+  <div id="touchzone"></div>
+  <div id="stick"><i id="knob"></i></div>
+  <div class="tbtns">
+    <button data-b="JUMP" class="tb jump">⤒</button>
+    <button data-b="GRAB" class="tb grab">✊</button>
+    <button data-b="ACT" class="tb act">💥</button>
+    <button data-b="DASH" class="tb sp" data-move="dash">💨</button>
+    <button data-b="KICK" class="tb sp" data-move="kick">🦶</button>
+    <button data-b="CLAP" class="tb sp" data-move="clap">👏</button>
+    <button data-b="POUND" class="tb sp" data-move="pound">☄️</button>
+  </div>
+  <button id="tview" class="tb mini">👁</button>
+  <button id="tpanel" class="tb mini">☰</button>
+</div>
+
+<div id="toast"></div>
+<div id="loading" class="screen"><div class="logo small"><span>Y</span><span>E</span><span>E</span><span>T</span></div><p id="loadMsg">Loading physics &amp; 3D…</p></div>
+
+<script type="module" src="js/main.js"></script>
+</body>
+</html>

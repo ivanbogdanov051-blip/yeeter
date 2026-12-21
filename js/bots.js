@@ -1,0 +1,198 @@
+// Bot brains. They produce the same input a human would, and are deliberately imperfect:
+// reaction delays, sloppy aim, hesitation, idle moments, personalities and difficulty levels.
+import * as CANNON from 'cannon-es';
+import { B, G } from './config.js';
+import { CTRL_FOOT } from './physics.js';
+
+export const BOT_LEVELS = {
+  easy:   { power: 0.72, react: [0.8, 1.5], aim: 0.65, aggro: 0.35, mash: 0.10, edge: 0.75, charge: 0.5, idle: 0.35, turn: 5 },
+  normal: { power: 0.88, react: [0.5, 1.0], aim: 0.4, aggro: 0.45, mash: 0.17, edge: 0.92, charge: 0.8, idle: 0.2, turn: 8 },
+  hard:   { power: 1, react: [0.25, 0.5], aim: 0.18, aggro: 0.75, mash: 0.26, edge: 0.99, charge: 1.0, idle: 0.08, turn: 12 },
+};
+const PERSONAS = ['brawler', 'collector', 'sneaky', 'chaos'];
+
+const ray = new CANNON.RaycastResult(), from = new CANNON.Vec3(), to = new CANNON.Vec3();
+function groundAt(sim, x, y, z) {
+  ray.reset(); from.set(x, y + 1.2, z); to.set(x, y - 7, z);
+  sim.world.raycastClosest(from, to, { collisionFilterMask: G.STATIC, skipBackfaces: true }, ray);
+  return ray.hasHit ? ray.hitPointWorld.y : null;
+}
+function safeAhead(sim, a, dx, dz, dist) {
+  const p = a.ctrl.position, feet = p.y - CTRL_FOOT;
+  const g = groundAt(sim, p.x + dx * dist, feet + 1, p.z + dz * dist);
+  return g !== null && g > feet - 1.6;
+}
+function press(ai, m, dur, delay = 0) { ai.btn.push({ m, from: ai.clock + delay, until: ai.clock + delay + dur }); }
+const rr = (a, b) => a + Math.random() * (b - a);
+
+export function botThink(sim, a, dt) {
+  const ai = a.ai, R = Math.random;
+  const L = BOT_LEVELS[sim.host?.botLevel] || BOT_LEVELS.normal;
+  if (!ai.init) Object.assign(ai, {
+    init: 1, clock: 0, t: 0, btn: [], target: null, obj: null, stuck: 0, holdT: 0, wasHolding: false,
+    nextAct: rr(1, 2.5), near: 0, react: null, wander: null, idleT: 0, mx: 0, mz: 0, weave: R() * 6,
+    persona: PERSONAS[Math.floor(R() * PERSONAS.length)], recover: 0, aimErr: 0,
+  });
+  ai.clock += dt; ai.t -= dt; ai.idleT -= dt; ai.recover -= dt;
+  const inp = { mx: 0, mz: 0, yaw: a.input.yaw, pitch: 0.2, b: 0, fp: 0 };
+  ai.btn = ai.btn.filter(x => x.until > ai.clock);
+  if (a.state === 'rag') {
+    // mash to escape / get up, at a human-ish rate
+    if ((a.heldBy || a.stun > 0) && R() < L.mash) inp.b = B.JUMP;
+    ai.btn.length = 0; ai.recover = rr(0.6, 1.4); ai.near = 0;
+    sim.setInput(a.id, inp); return;
+  }
+  if (sim.phase === 'intro') { sim.setInput(a.id, inp); return; }
+  const p = a.ctrl.position, c = sim.map.center, m = sim.modeId;
+  const others = sim.actors.filter(o => o !== a && (o.state === 'stand' || o.state === 'rag') && !o.heldBy && !o.out);
+  const pos = (o) => o.state === 'stand' ? o.ctrl.position : o.parts[1].position;
+  const d2 = (q) => Math.hypot(q.x - p.x, q.z - p.z);
+
+  // ---- re-plan every so often (like a player glancing around)
+  if (ai.t <= 0) {
+    ai.t = rr(0.5, 1.1);
+    // idle moments: look around, hop, wander. Players aren't 100% focused.
+    if (R() < L.idle * (ai.persona === 'sneaky' ? 1.6 : 1) && !a.holding) { ai.idleT = rr(0.6, 1.8); ai.wander = null; }
+    // pick a target: closest-ish, but avoid dog-piling whoever the other bots already chase
+    const chasers = {};
+    for (const o of sim.actors) if (o.bot && o !== a && o.ai.target) chasers[o.ai.target.id] = (chasers[o.ai.target.id] || 0) + 1;
+    let best = null, bd = 1e9;
+    for (const o of others) {
+      let s = d2(pos(o)) + (chasers[o.id] || 0) * 4 + R() * 4;
+      if (o.state === 'rag') s *= 0.85;
+      if (m === 'gold') s -= o.score * 0.5;
+      if (m === 'koth' && o.inHill) s -= 6;
+      if (ai.persona === 'sneaky' && o.state === 'stand' && o.holding) s += 6;
+      if (s < bd) { bd = s; best = o; }
+    }
+    if (!ai.target || !others.includes(ai.target) || R() < 0.35) ai.target = best;
+    ai.obj = null;
+    const objChance = ai.persona === 'collector' ? 0.7 : 0.25;
+    if (!a.holding && R() < objChance) {
+      let ob = null, od = ai.persona === 'collector' ? 10 : 6;
+      for (const o of sim.objs) { if (o.heldBy || o.dead || o.type === 'coin' || o.type === 'bomb' || o.type === 'lavabomb' || o.type === 'meteor' || (o.type === 'tnt' && R() < 0.7) || (sim.playT < 8 && o.type === 'tnt')) continue; const dd = d2(o.body.position); if (dd < od) { od = dd; ob = o; } }
+      ai.obj = ob;
+    }
+  }
+  const tgt = ai.target && others.includes(ai.target) ? ai.target : null;
+  const aggro = L.aggro * (ai.persona === 'brawler' ? 1.3 : ai.persona === 'sneaky' ? 0.7 : 1);
+  let goal = null, chase = true;
+  if (m === 'koth') { const h = sim.hillPos(); goal = [h[0] + Math.sin(ai.weave) * 1.2, h[2] + Math.cos(ai.weave) * 1.2]; if (tgt && !tgt.inHill && d2(pos(tgt)) > 3) chase = false; }
+  else if (m === 'race') { const cp = sim.map.cps[a.cp]; const w = sim.map.xform ? sim.map.xform(cp) : cp; goal = [w[0], w[2]]; chase = !!(tgt && d2(pos(tgt)) < 2 && R() < aggro); }
+  else if (m === 'gold') {
+    let best = null, bd = 1e9;
+    for (const o of sim.objs) if (o.type === 'coin') { const dd = d2(o.body.position) + Math.abs(o.body.position.y - p.y) * 2; if (dd < bd) { bd = dd; best = o; } }
+    if (best && (!tgt || bd < d2(pos(tgt)) * 1.4 || tgt.score < 2)) { goal = [best.body.position.x, best.body.position.z]; chase = false; }
+  } else if (m === 'potato') {
+    const holder = sim.bomb && sim.actorById(sim.bombOwner);
+    if (holder && holder !== a && d2(pos(holder)) < 8) { const hp = pos(holder); goal = [p.x + (p.x - hp.x) * 2 + (c[0] - p.x) * 0.7, p.z + (p.z - hp.z) * 2 + (c[1] - p.z) * 0.7]; chase = false; }
+  }
+  // just got up: back off toward safer ground for a moment, like a player regaining bearings
+  if (ai.recover > 0 && !a.holding && m !== 'race') { goal = [c[0], c[1]]; chase = false; }
+  if (ai.idleT > 0 && !a.holding && m !== 'race') {
+    if (!ai.wander) { const an = R() * Math.PI * 2, r = R() * 5; ai.wander = [p.x + Math.sin(an) * r * 0.5 + (c[0] - p.x) * 0.3, p.z + Math.cos(an) * r * 0.5 + (c[1] - p.z) * 0.3]; }
+    goal = ai.wander; chase = false;
+    if (R() < 0.01 && a.grounded && safeAhead(sim, a, Math.sin(a.yaw), Math.cos(a.yaw), 2.5)) press(ai, B.JUMP, 0.1);
+  }
+  if (!goal || (chase && ai.idleT <= 0)) {
+    if (ai.obj && !a.holding && !ai.obj.dead && !ai.obj.heldBy) goal = [ai.obj.body.position.x, ai.obj.body.position.z];
+    else if (tgt && R() < 0.98) goal = [pos(tgt).x, pos(tgt).z];
+  }
+  if (!goal) {
+    if (!ai.wander || R() < 0.01) { const an = R() * Math.PI * 2, r = R() * 6; ai.wander = [c[0] + Math.sin(an) * r, c[1] + Math.cos(an) * r]; }
+    goal = ai.wander;
+  }
+
+  if (a.holding) {
+    // ---- holding: line up a throw, with imperfect aim and charge
+    if (!ai.wasHolding) {
+      ai.wasHolding = true; ai.holdT = 0;
+      ai.throwAt = rr(0.35, 1.0) / (0.6 + L.aggro);
+      ai.chargeDur = rr(0.1, 1.1) * L.charge;
+      ai.aimErr = (R() - 0.5) * 2 * L.aim;
+      ai.walkOut = R() < 0.5;
+    }
+    ai.holdT += dt;
+    let ax, az;
+    if (a.holding.kind === 'p' && m !== 'koth') { ax = p.x - c[0]; az = p.z - c[1]; }
+    else if (tgt) { const q = pos(tgt); ax = q.x - p.x; az = q.z - p.z; }
+    else { ax = p.x - c[0]; az = p.z - c[1]; }
+    if (Math.hypot(ax, az) < 0.1) { ax = Math.sin(a.yaw); az = Math.cos(a.yaw); }
+    inp.yaw = Math.atan2(ax, az) + ai.aimErr;
+    inp.b |= B.GRAB;
+    if (a.holding.kind === 'o' && a.holding.o.type === 'bomb') {
+      if (tgt) {
+        const q = pos(tgt), dd = d2(q), l = Math.max(0.1, dd);
+        inp.mx = (q.x - p.x) / l; inp.mz = (q.z - p.z) / l;
+        if (dd < 1.8 && ai.holdT > 0.4) { if (ai.clock % 0.5 < 0.2) inp.b |= B.ACT; }
+        else if (dd < 7 && ai.holdT > ai.throwAt) { if (ai.holdT < ai.throwAt + 0.4) inp.b |= B.ACT; else { ai.holdT = 0; ai.throwAt = rr(0.4, 1.2); } }
+      }
+    } else {
+      // carry a captured player a few steps toward the edge sometimes
+      if (a.holding.kind === 'p' && ai.walkOut && ai.holdT < ai.throwAt) { const l = Math.max(0.1, Math.hypot(ax, az)); inp.mx = ax / l * 0.6; inp.mz = az / l * 0.6; }
+      if (ai.holdT > ai.throwAt && ai.holdT < ai.throwAt + ai.chargeDur) inp.b |= B.ACT;
+      if (ai.holdT > ai.throwAt + ai.chargeDur + 0.8) inp.b &= ~B.GRAB;
+    }
+    inp.pitch = 0.15 + R() * 0.25;
+  } else {
+    ai.wasHolding = false;
+    let dx = goal[0] - p.x, dz = goal[1] - p.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 0.4) {
+      dx /= dist; dz /= dist;
+      // weave a little, like thumbs on a stick
+      ai.weave += dt * 1.7;
+      const wv = Math.sin(ai.weave) * 0.25;
+      const ndx = dx - dz * wv, ndz = dz + dx * wv;
+      // limited turn rate (no instant 180s)
+      const k = 1 - Math.exp(-L.turn * dt);
+      ai.mx += (ndx - ai.mx) * k; ai.mz += (ndz - ai.mz) * k;
+      const l = Math.max(0.01, Math.hypot(ai.mx, ai.mz));
+      const slow = ai.idleT > 0 ? 0.45 : 1;
+      inp.mx = ai.mx / l * slow; inp.mz = ai.mz / l * slow; inp.yaw = Math.atan2(inp.mx, inp.mz);
+    } else { ai.mx *= 0.8; ai.mz *= 0.8; }
+    // ---- close combat, after a human-like reaction delay
+    if (tgt && ai.clock > ai.nextAct && ai.idleT <= 0 && ai.recover <= 0) {
+      const q = pos(tgt), dd = d2(q);
+      if (dd < 1.5 && Math.abs(q.y - p.y) < 1.5) ai.near += dt; else ai.near = Math.max(0, ai.near - dt);
+      if (ai.react == null) ai.react = rr(L.react[0], L.react[1]);
+      if (ai.near > ai.react) {
+        ai.react = null; ai.near = 0;
+        ai.nextAct = ai.clock + rr(0.8, 2.0) / (0.5 + aggro);
+        const r = R();
+        if (r > aggro + 0.15) { /* hesitated / whiffed */ if (R() < 0.5) press(ai, B.ACT, 0.05); }
+        else if (r < aggro * 0.55) press(ai, B.GRAB, 0.4);
+        else if (sim.has(a, 'clap') && R() < 0.3) press(ai, B.CLAP, rr(0.2, 0.8));
+        else press(ai, B.ACT, rr(0.05, 0.7) * L.charge);
+      } else if (dd < 7 && dd > 2.5 && R() < 0.012 * aggro) {
+        if (sim.has(a, 'kick') && dd < 5.5) { ai.nextAct = ai.clock + 1.5; press(ai, B.KICK, rr(0.2, 0.8)); }
+        else if (sim.has(a, 'dash')) { ai.nextAct = ai.clock + 0.8; press(ai, B.DASH, 0.05); }
+      }
+      if (sim.has(a, 'pound') && !a.grounded && a.ctrl.velocity.y < 0 && dd < 2.5 && R() < 0.05) press(ai, B.POUND, 0.05);
+    }
+    if (ai.obj && !ai.obj.dead && !ai.obj.heldBy && d2(ai.obj.body.position) < 1.5 && R() < 0.1) press(ai, B.GRAB, 0.25);
+    // ---- edge awareness (easy bots sometimes don't look)
+    if (dist > 0.4 && a.grounded && R() < L.edge) {
+      const feet = p.y - CTRL_FOOT;
+      const ahead = groundAt(sim, p.x + inp.mx * 1.7, feet, p.z + inp.mz * 1.7);
+      if (ahead === null || ahead < feet - 1.6) {
+        const gg = groundAt(sim, goal[0], feet + 3, goal[1]);
+        const jumpable = dist < 6.5 && gg !== null && gg > feet - 1.5;
+        if (jumpable) { press(ai, B.JUMP, 0.12); if (sim.has(a, 'djump') && dist > 4) press(ai, B.JUMP, 0.1, 0.35); }
+        else { const cx = c[0] - p.x, cz = c[1] - p.z, l = Math.max(0.1, Math.hypot(cx, cz)); inp.mx = cx / l; inp.mz = cz / l; inp.yaw = Math.atan2(inp.mx, inp.mz); ai.mx = inp.mx; ai.mz = inp.mz; }
+      } else if (ahead > feet + 0.4 && ahead < feet + 2.4 && safeAhead(sim, a, inp.mx, inp.mz, 3)) press(ai, B.JUMP, 0.1);
+    }
+    const hs = Math.hypot(a.ctrl.velocity.x, a.ctrl.velocity.z);
+    // momentum check: about to slide/run off an edge? steer back toward the middle
+    if (hs > 2.2 && R() < L.edge && !safeAhead(sim, a, a.ctrl.velocity.x / hs, a.ctrl.velocity.z / hs, 1.0 + hs * 0.25)) {
+      const cx = c[0] - p.x, cz = c[1] - p.z, l = Math.max(0.1, Math.hypot(cx, cz)); inp.mx = cx / l; inp.mz = cz / l; ai.mx = inp.mx; ai.mz = inp.mz;
+      ai.btn = ai.btn.filter(x => x.m !== B.JUMP);
+    }
+    if (dist > 1 && hs < 0.6) ai.stuck += dt; else ai.stuck = 0;
+    const safeJump = () => hs < 1 || safeAhead(sim, a, a.ctrl.velocity.x / hs, a.ctrl.velocity.z / hs, 2.5);
+    if (ai.stuck > 0.6) { if (safeJump()) press(ai, B.JUMP, 0.1); ai.stuck = 0; ai.wander = null; }
+    if (R() < (ai.persona === 'chaos' ? 0.01 : 0.002) && safeJump()) press(ai, B.JUMP, 0.1);
+  }
+  for (const x of ai.btn) if (x.from <= ai.clock) inp.b |= x.m;
+  sim.setInput(a.id, inp);
+}

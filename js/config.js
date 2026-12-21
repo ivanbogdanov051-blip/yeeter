@@ -1,0 +1,93 @@
+// Shared constants & game data
+export const TICK = 1 / 60;
+export const SNAP_EVERY = 2;          // remote snapshots at 30Hz
+export const MAX_PLAYERS = 8;
+export const START_MONEY = 250;
+export const PLACE_MONEY = [400, 260, 180, 130, 110, 100, 100, 100];
+export const KO_MONEY = 50;
+
+// collision groups
+export const G = { STATIC: 1, CTRL: 2, PART: 4, OBJ: 8, HELD: 16, COIN: 32 };
+
+// snapshot flags
+export const F = {
+  RAG: 1, DEAD: 2, HOLD: 4, CHG: 8, HELD: 16, GROUND: 32, DASH: 64, KICK: 128,
+  POUND: 256, STUN: 512, PROT: 1024, BOMB: 2048, FIN: 4096, // bits 13-14: charge kind
+};
+export const CHG_KIND = { throw: 0, push: 1, kick: 2, clap: 3 };
+
+// input buttons
+export const B = { JUMP: 1, GRAB: 2, ACT: 4, DASH: 8, KICK: 16, CLAP: 32, POUND: 64 };
+
+export const COLORS = ['#ff4757', '#ff9f1a', '#ffd32a', '#7bed9f', '#2ed573', '#1e90ff', '#70a1ff',
+  '#a55eea', '#ff6bcb', '#f8f8f8', '#57606f', '#e17055', '#00cec9', '#fd79a8'];
+
+export const BOT_NAMES = ['Wobbles', 'Sir Flops', 'Noodle', 'Bonkers', 'Jelly Jim', 'Yeetus', 'Captain Tumble',
+  'Spaghetti', 'Lil Brick', 'Floppy Joe', 'Mr. Bumps', 'Ragnar', 'Dizzy', 'Plank', 'Big Chungo', 'Turbo Tom'];
+
+export const UPGRADES = {
+  str: { name: 'Strength', icon: '💪', desc: 'Throws, pushes & kicks hit harder' },
+  spd: { name: 'Speed', icon: '👟', desc: 'Run faster' },
+  jmp: { name: 'Jump', icon: '🦘', desc: 'Jump higher' },
+  bal: { name: 'Balance', icon: '⚓', desc: 'Harder to knock down, recover faster' },
+  grip: { name: 'Grip', icon: '✊', desc: 'Longer grab reach, victims escape slower' },
+};
+export const UP_COST = [150, 250, 400, 600, 850];
+export const UP_MAX = 5;
+
+export const MOVES = {
+  dash: { name: 'Dash', icon: '💨', key: 'Shift', cost: 200, desc: 'Burst forward, bowling over anyone in your path' },
+  djump: { name: 'Double Jump', icon: '🪽', key: 'Space x2', cost: 220, desc: 'Jump again in mid-air' },
+  kick: { name: 'Dropkick', icon: '🦶', key: 'F (hold)', cost: 350, desc: 'Chargeable flying dropkick. You fall over too.' },
+  pound: { name: 'Ground Pound', icon: '☄️', key: 'C in air', cost: 300, desc: 'Slam down and blast a shockwave' },
+  clap: { name: 'Thunder Clap', icon: '👏', key: 'Q (hold)', cost: 450, desc: 'Chargeable shockwave all around you' },
+  swing: { name: 'Giant Swing', icon: '🌀', key: 'passive', cost: 400, desc: 'Charging a player throw spins them around you. 1.5x power!' },
+  yeet: { name: 'Super Yeet', icon: '🚀', key: 'passive', cost: 500, desc: 'Fully charged throws go 40% further and leave a fire trail' },
+};
+
+export const MODES = {
+  ffa: { name: 'Free For All', icon: '🥊', desc: 'Last one standing wins. Throw everyone off the map!', time: 180 },
+  koth: { name: 'King of the Hill', icon: '👑', desc: 'Hold the glowing zone to score (alone = 3x faster). First to 30 wins.', time: 150 },
+  race: { name: 'Race', icon: '🏁', desc: 'Hit every checkpoint, 2 laps. Shoving is encouraged.', time: 180 },
+  potato: { name: 'Hot Potato', icon: '💣', desc: 'Pass the bomb by throwing it or shoving people. Don\'t be holding it!', time: 240 },
+  gold: { name: 'Gold Rush', icon: '🪙', desc: 'Grab coins. Knock people over to make them spill theirs!', time: 120 },
+};
+
+// throwable object types
+export const OBJ = {
+  crate: { id: 1, shape: 'box', size: [0.9, 0.9, 0.9], mass: 12, color: '#c8873f', knockV: 6, k: 0.9 },
+  tnt: { id: 2, shape: 'cyl', r: 0.38, h: 0.9, mass: 16, color: '#e8392e', explode: 1, knockV: 99, k: 0 },
+  beach: { id: 3, shape: 'sphere', r: 0.6, mass: 2, color: '#ffffff', bouncy: 1, knockV: 3, k: 2.2 },
+  bowling: { id: 4, shape: 'sphere', r: 0.33, mass: 35, color: '#2b2d42', knockV: 3.5, k: 1.15 },
+  banana: { id: 5, shape: 'box', size: [0.45, 0.12, 0.18], mass: 1, color: '#ffe135', knockV: 4, k: 0.8, slip: 1 },
+  fish: { id: 6, shape: 'box', size: [0.24, 0.3, 1.0], mass: 4, color: '#7fb3d5', knockV: 3, k: 1.8 },
+  anvil: { id: 7, shape: 'box', size: [0.5, 0.45, 0.8], mass: 70, color: '#4a4e57', knockV: 2, k: 1.0, heavy: 1 },
+  bomb: { id: 8, shape: 'sphere', r: 0.36, mass: 6, color: '#1b1b1b', knockV: 99, k: 0 },
+  coin: { id: 9, shape: 'cyl', r: 0.28, h: 0.08, mass: 0.6, color: '#ffcf33', knockV: 99, k: 0 },
+  lavabomb: { id: 10, shape: 'sphere', r: 0.5, mass: 25, color: '#ff5a1f', explode: 2, knockV: 99, k: 0 },
+  meteor: { id: 11, shape: 'sphere', r: 0.75, mass: 50, color: '#5b4636', explode: 3, knockV: 99, k: 0 },
+  cannonball: { id: 12, shape: 'sphere', r: 0.3, mass: 45, color: '#222222', knockV: 2.5, k: 1.1 },
+  duck: { id: 13, shape: 'box', size: [0.5, 0.55, 0.6], mass: 3, color: '#ffd700', knockV: 3, k: 1.6, squeak: 1 },
+};
+export const OBJ_BY_ID = {};
+for (const k in OBJ) { OBJ[k].key = k; OBJ_BY_ID[OBJ[k].id] = OBJ[k]; }
+export const THROWABLE = ['crate', 'tnt', 'beach', 'bowling', 'banana', 'fish', 'anvil', 'duck'];
+
+export function upCost(level) { return UP_COST[level] ?? Infinity; }
+export function power(info) { return 100 + (info.spent || 0); }
+
+export function mulberry(seed) {
+  let a = seed >>> 0;
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+export const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+export const lerp = (a, b, t) => a + (b - a) * t;
+export function lerpAngle(a, b, t) {
+  let d = ((b - a + Math.PI) % (Math.PI * 2) + Math.PI * 2) % (Math.PI * 2) - Math.PI;
+  return a + d * t;
+}
