@@ -100,7 +100,7 @@ export class Sim {
       anim: makeAnim(), tgt: makeAnim(), yaw: 0, phase: 0, blend: 0,
       input: { mx: 0, mz: 0, yaw: 0, pitch: 0, b: 0, pressed: 0, released: 0, fp: 0 },
       grounded: false, coyote: 0, jumps: 1, gVel: new V3(), groundBody: null, airT: 0, fallV: 0,
-      holding: null, heldBy: null, stun: 0, ragT: 0, escape: 0, heldT: 0, lastHit: null, thrownBy: null, thrownT: -9,
+      holding: null, heldBy: null, stun: 0, ragT: 0, escape: 0, heldT: 0, lastHit: null, thrownBy: null, thrownT: -9, grabLock: false, freeFrom: -1, freeT: -9,
       cd: { grab: 0, push: 0, dash: 0, kick: 0, clap: 0, pound: 0, hang: 0, slide: 0, wj: 0, hook: 0, upper: 0, blink: 0, tnt: 0 }, zipT: 0, upT: 0, skidT: 0, chg: null, chgT: 0, hang: null, hangT: 0, slideT: 0, climbT: 0,
       pushT: 0, kickT: 0, kickC: 0, poundT: 0, clapT: 0, dashT: 0, knockT: 0, prot: 2, swingA: 0, fire: 0,
       score: 0, cp: 0, lap: 0, respawnT: 0, out: false, inHill: false, ai: {},
@@ -142,7 +142,7 @@ export class Sim {
     a.ctrl.position.set(p[0] + (this.rng() - 0.5) * 0.4, p[1] + CTRL_FOOT + 0.15, p[2] + (this.rng() - 0.5) * 0.4);
     a.ctrl.velocity.set(0, 0, 0);
     setGroup(a.parts, G.PART, PART_MASK);
-    Object.assign(a, { state: 'stand', stun: 0, holding: null, heldBy: null, chg: null, hang: null, slideT: 0, pushT: 0, kickT: 0, poundT: 0, dashT: 0, clapT: 0, knockT: 0, prot: 2, blend: 0, fire: 0, lastHit: null });
+    Object.assign(a, { state: 'stand', stun: 0, holding: null, heldBy: null, grabLock: false, freeFrom: -1, chg: null, hang: null, slideT: 0, pushT: 0, kickT: 0, poundT: 0, dashT: 0, clapT: 0, knockT: 0, prot: 2, blend: 0, fire: 0, lastHit: null });
     const c = this.map.center;
     a.yaw = Math.atan2(c[0] - p[0], c[1] - p[2]);
     if (Math.hypot(c[0] - p[0], c[1] - p[2]) < 0.5) a.yaw = 0;
@@ -318,9 +318,11 @@ export class Sim {
 
   actions(a, dt, inp) {
     // grab (hold) / drop (release)
+    // after a throw your hands stay empty until you let go of grab, so you don't snatch them straight back
+    if (!(inp.b & B.GRAB)) a.grabLock = false;
     if (inp.b & B.GRAB) {
       if (!a.holding && !a.grounded && a.cd.hang <= 0 && a.ctrl.velocity.y < 7 && this.tryHang(a)) return;
-      if (!a.holding && a.cd.grab <= 0) { this.tryGrab(a); a.cd.grab = 0.12; }
+      if (!a.holding && a.cd.grab <= 0 && !a.grabLock) { this.tryGrab(a); a.cd.grab = 0.12; }
     } else if (a.holding && !(a.holding.kind === 'o' && (a.holding.o.type === 'bomb' || a.holding.o.keep))) this.release(a, 0, true);
     // throw / push (hold to charge)
     if ((inp.pressed & B.ACT) && !a.chg && a.cd.push <= 0) { a.chg = a.holding ? 'throw' : 'push'; a.chgT = 0; }
@@ -382,11 +384,13 @@ export class Sim {
     };
     for (const o of this.actors) {
       if (o === a || o.state === 'dead' || o.state === 'fin' || o.prot > 0 || o.heldBy || o.holding?.a === a) continue;
+      if (o.freeFrom === a.id && this.t - o.freeT < 1.2) continue; // just threw them / they just broke free
       const s = test(this.chestPos(o), 0);
       if (s < bd) { bd = s; best = o; kind = 'p'; }
     }
     for (const ob of this.objs) {
       if (ob.heldBy || ob.dead || ob.type === 'coin' || OBJ[ob.type].explode >= 2) continue;
+      if (ob.thrower === a.id && this.t - ob.thrownT < 0.6) continue;
       const s = test(ob.body.position, 0.35);
       if (s < bd) { bd = s; best = ob; kind = 'o'; }
     }
@@ -443,6 +447,8 @@ export class Sim {
     const h = a.holding; if (!h) return;
     a.holding = null; a.swingA = 0;
     if (a.chg === 'throw') a.chg = null;
+    if (!gentle) a.grabLock = true;
+    if (h.kind === 'p' && (!gentle || escaped)) { h.a.freeFrom = a.id; h.a.freeT = this.t; }
     const inp = a.input, cp = Math.cos(inp.pitch);
     let dx = Math.sin(inp.yaw) * cp, dy = Math.sin(inp.pitch) + 0.3, dz = Math.cos(inp.yaw) * cp;
     if (a.bot) { dx = Math.sin(a.yaw) * cp; dz = Math.cos(a.yaw) * cp; }

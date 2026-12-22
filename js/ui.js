@@ -7,6 +7,8 @@ const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const CAUSE_IC = { lava: '🔥', water: '💦', fall: '💨', space: '🌌', bomb: '💣' };
 const kb = (k) => `<kbd>${k}</kbd>`;
+// how to use a move on a phone (the rest just have their own icon button)
+const TOUCH_USE = { djump: 'tap ⤒ again in the air', glide: 'hold ⤒ while falling', pound: 'tap ⤓ in the air', kick: 'hold the 🦶 button, let go to kick', clap: 'hold the 👏 button, let go to clap' };
 const fmtT = (s) => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 
 export class UI {
@@ -86,13 +88,35 @@ export class UI {
       const d = MOVES[k], own = me?.moves.includes(k);
       return `<button class="card item ${own ? 'owned' : money < d.cost || !shopOpen ? 'cant' : ''}" data-mv="${k}" title="${esc(d.desc)}"><span class="ic">${d.icon}</span><span class="nm">${d.name}</span><span class="key">${isTouch ? '' : esc(d.key)}</span><span class="cost">${own ? '✓' : '$' + d.cost}</span></button>`;
     }).join('');
-    for (const el of $('ups').children) el.onclick = () => this.buy(el.dataset.up);
-    for (const el of $('moves').children) el.onclick = () => this.buy(el.dataset.mv);
+    // tap once to see what it does, tap again (or press Buy) to buy it
+    const pickCard = (k) => { if (this.sel === k) this.buy(k); else { this.sel = k; this.app.sfx.play('click'); this.renderPanel(); } };
+    for (const el of $('ups').children) { el.classList.toggle('on', el.dataset.up === this.sel); el.onclick = () => pickCard(el.dataset.up); }
+    for (const el of $('moves').children) { el.classList.toggle('on', el.dataset.mv === this.sel); el.onclick = () => pickCard(el.dataset.mv); }
+    this.renderInfo(me, money, shopOpen);
     $('plist').innerHTML = m.players.map(p => `<div class="pl ${p.id === this.myId ? 'me' : ''}"><span class="dot" style="background:${esc(p.color)}"></span><span class="nm">${esc(p.name)}${p.host ? ' 👑' : ''}${p.bot ? ' 🤖' : ''}<small>${p.wins} wins · ${p.kos} KOs · power ${p.power}</small></span><span class="m">$${p.money}</span></div>`).join('');
     $('autoT').textContent = m.phase === 'lobby' && m.auto > 0 ? `Next round in ${Math.ceil(m.auto)}s` : m.phase === 'lobby' ? (me?.host ? 'Vote, then press Start' : 'Waiting for host…') : 'Voting for the next round';
   }
+  renderInfo(me, money, shopOpen) {
+    const box = $('shopInfo'), k = this.sel, up = UPGRADES[k], mv = MOVES[k], d = up || mv;
+    if (!d) { box.innerHTML = '<p class="hint">Tap an item to see what it does.</p>'; return; }
+    let use, state, cost, can;
+    if (up) {
+      const lv = me?.up[k] || 0; cost = upCost(lv); can = lv < UP_MAX;
+      use = 'Upgrade · always on';
+      state = can ? `Level ${lv} → ${lv + 1} of ${UP_MAX}` : 'Maxed out';
+    } else {
+      const own = !!me?.moves.includes(k); cost = mv.cost; can = !own;
+      use = mv.key === 'passive' ? 'Passive · always on' : 'Use: ' + (isTouch ? (TOUCH_USE[k] || `tap the ${mv.icon} button`) : mv.key);
+      state = own ? 'You own this' : '';
+    }
+    const why = !can ? '' : !shopOpen ? 'Shop opens after the round' : money < cost ? `Need $${cost - money} more` : '';
+    box.innerHTML = `<span class="ic">${d.icon}</span><div class="txt"><b>${esc(d.name)}</b><p>${esc(d.desc)}</p><small>${esc(use)}${state ? ' · ' + esc(state) : ''}</small></div>`
+      + (can ? `<button class="btn buyb" ${why ? 'disabled' : ''}>${why ? esc(why) : 'Buy $' + cost}</button>` : '');
+    const b = box.querySelector('.buyb'); if (b) b.onclick = () => this.buy(k);
+  }
   buy(item) {
     const me = this.me; if (!me) return;
+    if (me.moves.includes(item) || (UPGRADES[item] && (me.up[item] || 0) >= UP_MAX)) return;
     if (this.lob.phase === 'round') { this.toast('The shop opens between rounds'); return; }
     const cost = UPGRADES[item] ? upCost(me.up[item] || 0) : MOVES[item].cost;
     if (me.money < cost) { this.toast('Not enough cash — win rounds and KO stronger players!'); this.app.sfx.play('lose'); return; }
