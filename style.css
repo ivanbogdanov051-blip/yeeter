@@ -75,7 +75,7 @@ input#code { text-transform: uppercase; letter-spacing: 4px; flex: 1; min-width:
 .tabs { display: none; gap: 6px; padding: 8px 12px 0; }
 .tabs button { flex: 1; background: transparent; border: 0; border-bottom: 3px solid transparent; padding: 10px; cursor: pointer; font-weight: 900; min-height: 44px; color: var(--dim); }
 .tabs button.on { color: #fff; border-color: var(--sun); }
-.panel-body { flex: 1; overflow: auto; padding: 12px 16px 16px; display: grid; grid-template-columns: 1.2fr 1fr .75fr; gap: 22px; min-height: 0; }
+.panel-body { flex: 1; overflow: auto; padding: 12px 16px 16px; display: grid; grid-template-columns: 1.15fr 1fr .8fr .7fr; gap: 18px; min-height: 0; }
 .tab { min-width: 0; }
 .tab h3 { font-size: 13px; text-transform: uppercase; letter-spacing: 1.5px; margin: 10px 0 8px; color: var(--dim); font-weight: 900; }
 .desc { margin: 8px 2px 0; color: var(--dim); font-size: 13px; min-height: 18px; }
@@ -192,7 +192,8 @@ input#code { text-transform: uppercase; letter-spacing: 4px; flex: 1; min-width:
 #stick { position: fixed; width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%; background: rgba(255,255,255,.1); border: 2px solid rgba(255,255,255,.25); z-index: 6; display: none; pointer-events: none; }
 #stick.on { display: block; }
 #stick i { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px; border-radius: 50%; background: rgba(255,255,255,.5); }
-.tbtns { position: fixed; right: max(14px, var(--safe-r)); bottom: max(16px, var(--safe-b)); z-index: 7; display: grid; grid-template-columns: repeat(4, 62px); grid-template-rows: repeat(3, 62px); gap: 10px; grid-template-areas: "sp4 sp7 sp1 sp2" "sp5 grab act sp3" "sp6 slide jump jump"; }
+.tbtns { position: fixed; right: max(14px, var(--safe-r)); bottom: max(16px, var(--safe-b)); z-index: 7; display: grid; grid-template-columns: repeat(6, 62px); grid-template-rows: repeat(3, 62px); gap: 10px; grid-template-areas: "sp10 sp8 sp4 sp7 sp1 sp2" "sp11 sp9 sp5 grab act sp3" ". . sp6 slide jump jump"; pointer-events: none; }
+.tbtns .tb { pointer-events: auto; }
 .tb { border: 0; border-radius: 50%; background: rgba(255,255,255,.16); font-size: 26px; color: #fff; touch-action: none; width: 62px; height: 62px; border: 2px solid rgba(255,255,255,.18); }
 .tb.down { transform: scale(.92); background: rgba(255,255,255,.32); }
 .tb.lit { background: var(--coral); }
@@ -204,6 +205,15 @@ input#code { text-transform: uppercase; letter-spacing: 4px; flex: 1; min-width:
 .tb.sp.on { display: block; }
 .tb[data-move=dash] { grid-area: sp1; } .tb[data-move=kick] { grid-area: sp2; } .tb[data-move=clap] { grid-area: sp3; }
 .tb[data-move=hook] { grid-area: sp4; } .tb[data-move=upper] { grid-area: sp5; } .tb[data-move=blink] { grid-area: sp6; } .tb[data-move=pockettnt] { grid-area: sp7; }
+.tb[data-move=shield] { grid-area: sp8; } .tb[data-move=jet] { grid-area: sp9; } .tb[data-move=freeze] { grid-area: sp10; } .tb[data-move=blower] { grid-area: sp11; }
+@media (max-width: 760px) { .tbtns { grid-template-columns: repeat(6, 54px); grid-template-rows: repeat(3, 54px); gap: 6px; } .tbtns .tb:not(.sp) { width: 54px; height: 54px; } .tb.jump { width: 100% !important; } .tb.sp { width: 46px; height: 46px; margin: 4px; } }
+/* accessory picker */
+.style { display: flex; flex-direction: column; gap: 8px; }
+.style .slot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.style .slot > b { width: 44px; font-size: 12px; opacity: .75; text-transform: uppercase; letter-spacing: .04em; }
+.style .slot button { position: relative; width: 38px; height: 38px; border-radius: 10px; border: 2px solid rgba(255,255,255,.14); background: rgba(255,255,255,.08); font-size: 20px; cursor: pointer; padding: 0; line-height: 1; }
+.style .slot button.on { border-color: #fff; background: rgba(255,255,255,.25); transform: scale(1.08); }
+.style .slot button i { position: absolute; right: 1px; top: -3px; font-style: normal; font-size: 11px; color: #ffd32a; }
 .tb.mini { position: fixed; width: 44px; height: 44px; font-size: 19px; z-index: 7; top: max(86px, calc(var(--safe-t) + 76px)); }
 #tview { right: max(14px, var(--safe-r)); }
 #tpanel { right: max(66px, calc(var(--safe-r) + 52px)); }

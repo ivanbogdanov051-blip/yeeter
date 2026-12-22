@@ -84,7 +84,7 @@ export class Engine {
   applyTheme(th) {
     this.skyU.top.value.set(th.skyTop); this.skyU.bot.value.set(th.skyBot);
     this.skyU.sunCol.value.set(th.sun); this.skyU.sunAmt.value = th.stars ? 0.4 : 1;
-    this.scene.fog.color.set(th.fog); this.scene.fog.near = th.fogNear * 1.4; this.scene.fog.far = th.fogFar * 1.4;
+    this.scene.fog.color.set(th.fog); this.scene.fog.near = th.fogNear * 1.75; this.scene.fog.far = th.fogFar * 1.75;
     this.hemi.color.set(th.hemiSky); this.hemi.groundColor.set(th.hemiGround);
     this.sun.color.set(th.sun); this.sun.intensity = th.sunI;
     this.sunDir.set(...th.sunDir).normalize();

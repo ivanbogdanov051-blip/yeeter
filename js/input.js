@@ -62,6 +62,10 @@ export class Input {
     if (K.has('KeyX')) b |= B.UPPER;
     if (K.has('KeyZ')) b |= B.BLINK;
     if (K.has('KeyT')) b |= B.TNT;
+    if (K.has('KeyH')) b |= B.SHIELD;
+    if (K.has('KeyJ')) b |= B.JET;
+    if (K.has('KeyK')) b |= B.FREEZE;
+    if (K.has('KeyL')) b |= B.BLOW;
     return b;
   }
   // returns world-space move vector

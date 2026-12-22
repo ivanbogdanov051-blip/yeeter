@@ -31,6 +31,8 @@
     <input id="name" maxlength="16" placeholder="Wobbly Pete" autocomplete="off">
     <span class="lbl">Your color</span>
     <div id="swatches"></div>
+    <span class="lbl">Your look <small>(✦ = animated)</small></span>
+    <div id="menuStyle" class="style"></div>
     <div class="row">
       <button id="bSolo" class="btn big">🤖 Play vs Bots</button>
       <button id="bHost" class="btn big alt">🌐 Host Online</button>
@@ -76,6 +78,7 @@
         <p><kbd>RMB</kbd> hold &amp; release to throw / push</p>
         <p><kbd>C</kbd> slide tackle while running</p>
         <p>Shop moves: <kbd>G</kbd> hook · <kbd>X</kbd> uppercut · <kbd>Z</kbd> blink · <kbd>T</kbd> TNT</p>
+        <p><kbd>H</kbd> shield · <kbd>J</kbd> jetpack · <kbd>K</kbd> freeze · <kbd>L</kbd> leaf blower</p>
         <p><kbd>V</kbd> first / third person · <kbd>Tab</kbd> menu</p></div>
       <div><h3>Climbing</h3>
         <p>Jump at a ledge and hold <kbd>LMB</kbd> to hang on</p>
@@ -106,7 +109,7 @@
     </div>
     <button id="bClose" class="btn tiny ghost close">✕ Play around</button>
   </div>
-  <div class="tabs"><button data-tab="vote" class="on">Vote</button><button data-tab="shop">Shop <b id="money2"></b></button><button data-tab="players">Players</button></div>
+  <div class="tabs"><button data-tab="vote" class="on">Vote</button><button data-tab="shop">Shop <b id="money2"></b></button><button data-tab="style">Style</button><button data-tab="players">Players</button></div>
   <div class="panel-body">
     <section id="tVote" class="tab on">
       <h3>Map</h3><div id="maps" class="cards"></div><p id="mapDesc" class="desc"></p>
@@ -118,6 +121,7 @@
       <h3>Upgrades</h3><div id="ups" class="cards shop"></div>
       <h3>Moves</h3><div id="moves" class="cards shop"></div>
     </section>
+    <section id="tStyle" class="tab"><p class="hint">Accessories are just for looks. Items marked ✦ are animated.</p><div id="panelStyle" class="style"></div></section>
     <section id="tPlayers" class="tab"><div id="plist"></div></section>
   </div>
 </div>
@@ -157,6 +161,10 @@
     <button data-b="UPPER" class="tb sp" data-move="upper">🥊</button>
     <button data-b="BLINK" class="tb sp" data-move="blink">✨</button>
     <button data-b="TNT" class="tb sp" data-move="pockettnt">🧨</button>
+    <button data-b="SHIELD" class="tb sp" data-move="shield">🫧</button>
+    <button data-b="JET" class="tb sp" data-move="jet">🎒</button>
+    <button data-b="FREEZE" class="tb sp" data-move="freeze">❄️</button>
+    <button data-b="BLOW" class="tb sp" data-move="blower">🍃</button>
     <button data-b="POUND" class="tb slide" title="Slide / ground pound">⤓</button>
   </div>
   <button id="tview" class="tb mini">👁</button>

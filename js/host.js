@@ -2,7 +2,7 @@
 import { Sim } from './sim.js';
 import { VOTE_MAPS } from './maps.js';
 import { TICK, SNAP_EVERY, MAX_PLAYERS, START_MONEY, PLACE_MONEY, KO_MONEY, UPGRADES, MOVES, MODES, UP_MAX,
-  COLORS, BOT_NAMES, upCost, power } from './config.js';
+  COLORS, BOT_NAMES, upCost, power, cleanAcc, randomAcc } from './config.js';
 
 export class Server {
   constructor(code) {
@@ -34,6 +34,7 @@ export class Server {
     }
     const id = this.nextId++;
     const info = this.makeInfo(id, String(hello.name || 'Player').slice(0, 16), hello.color || COLORS[id % COLORS.length], false);
+    info.acc = cleanAcc(hello.acc);
     this.players.set(id, info);
     this.links.set(id, { send, remote });
     send({ t: 'welcome', id, code: this.code });
@@ -65,8 +66,9 @@ export class Server {
     const cols = COLORS.filter(c => !usedC.has(c));
     const id = this.nextId++;
     const info = this.makeInfo(id, name, cols[Math.floor(Math.random() * cols.length)] || COLORS[id % COLORS.length], true);
+    info.acc = randomAcc();
     info.vMap = VOTE_MAPS[Math.floor(Math.random() * VOTE_MAPS.length)];
-    info.vMode = Object.keys(MODES)[Math.floor(Math.random() * 5)];
+    info.vMode = Object.keys(MODES)[Math.floor(Math.random() * Object.keys(MODES).length)];
     this.players.set(id, info);
     if (this.sim.lobby) this.sim.addActor(info);
     this.dirty = true;
@@ -90,6 +92,7 @@ export class Server {
       case 'setmode': if (this.isHost(id) && (m.v === 'random' || MODES[m.v])) { this.mode = m.v; this.dirty = true; } break;
       case 'chaos': if (this.isHost(id)) { this.chaos = !!m.v; this.dirty = true; } break;
       case 'botlvl': if (this.isHost(id) && ['easy', 'normal', 'hard'].includes(m.v)) { this.botLevel = m.v; this.dirty = true; } break;
+      case 'style': p.acc = cleanAcc(m.acc); this.dirty = true; break;
       case 'emote': this.fx(['emote', id, m.e | 0]); break;
     }
   }
@@ -116,7 +119,7 @@ export class Server {
       if (cost <= p.money * 0.9) this.buy(p, it);
     }
     p.vMap = VOTE_MAPS[Math.floor(Math.random() * VOTE_MAPS.length)];
-    p.vMode = Object.keys(MODES)[Math.floor(Math.random() * 5)];
+    p.vMode = Object.keys(MODES)[Math.floor(Math.random() * Object.keys(MODES).length)];
   }
   // ------------------------------------------------ flow
   loadLobby() {
@@ -191,7 +194,7 @@ export class Server {
   lobbyMsg() {
     return {
       t: 'lobby', phase: this.phase, code: this.code, auto: this.auto, round: this.round, botLevel: this.botLevel, mode: this.mode, chaos: this.chaos,
-      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, bot: p.bot, money: p.money, up: p.up, moves: p.moves, wins: p.wins, kos: p.kos, power: power(p), vMap: p.vMap, vMode: p.vMode, host: this.isHost(p.id) })),
+      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, acc: p.acc, bot: p.bot, money: p.money, up: p.up, moves: p.moves, wins: p.wins, kos: p.kos, power: power(p), vMap: p.vMap, vMode: p.vMode, host: this.isHost(p.id) })),
     };
   }
   // ------------------------------------------------ loop

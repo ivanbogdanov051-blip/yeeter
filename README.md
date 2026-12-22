@@ -28,6 +28,14 @@ Matches are peer-to-peer (PeerJS), so the people you play with need to reach the
 | 🏙️ Rooftop Rumble | Skylights you can throw people through, a girder to fight on, a news chopper whose downdraft blows you off |
 | 🍳 Kitchen Chaos | Tiny brawlers on a giant counter: hot burners, a rolling pin to jump over, a toaster that launches you |
 
+## Modes
+The host picks one (or Random): **Free For All**, **King of the Hill**, **Race**, **Hot Potato**, **Gold Rush**, plus:
+- **🎯 Bounty Brawl:** everyone respawns. Knocking someone off scores 1 point, the leader carries a bounty worth 3, and falling off on your own costs 1. First to 15, or the most points when time runs out.
+- **🧟 Infection:** one or two players start as zombies. A zombie that holds a human for 1.3 s turns them, so mash Space to break free, or have a friend knock the zombie off you. Falling off also turns you. Humans who survive the 2 minutes win.
+
+## Your look
+Pick a hat, face, back item and aura in the main menu, or anytime from the **Style** tab. They are only cosmetic. Items marked ✦ are animated: a spinning propeller cap, a bobbing halo, floppy bunny ears, a springy antenna, a flame head, a scanning robo visor, googly eyes, a flapping cape, angel wings, a wagging dragon tail, a floating balloon, and sparkle, love, rainbow, bubble or storm-cloud auras.
+
 ## Controls
 | Action | Desktop | Mobile |
 |---|---|---|
@@ -40,6 +48,7 @@ Matches are peer-to-peer (PeerJS), so the people you play with need to reach the
 | Climb up / wall-jump | Space (while hanging / next to a wall in the air) | ⤒ |
 | Dash / Kick / Clap / Ground-pound | Shift / F / Q / C in the air (after buying) | buttons appear |
 | Grapple hook / Uppercut / Blink / Pocket TNT | G / X / Z / T (after buying) | buttons appear |
+| Bubble Shield / Jetpack / Freeze Ray / Leaf Blower | H / hold J / K / hold L (after buying) | buttons appear |
 | 1st / 3rd person | V | 👁 |
 | Shop & vote | Tab | ☰ |
 
@@ -47,7 +56,15 @@ Matches are peer-to-peer (PeerJS), so the people you play with need to reach the
 - Got thrown? Hold grab as you fly past an edge to catch it (a "clutch save").
 - Cyan pads launch you into the air, and supply drops fall from the sky during rounds.
 - Grabbed? Mash jump fast and keep going: escape progress drains if you stop.
-- The shop has 7 upgrades (Strength, Speed, Jump, Balance, Grip, Quick Hands, Heavyweight) and 18 moves, including Grapple Hook, Uppercut, Blink, Pocket TNT, Demolisher, Bear Hug, Human Cannonball, Glider and Second Wind (one extra life per round).
+- The shop has 7 upgrades (Strength, Speed, Jump, Balance, Grip, Quick Hands, Heavyweight) and 25 moves, including Grapple Hook, Uppercut, Blink, Pocket TNT, Demolisher, Bear Hug, Human Cannonball, Glider and Second Wind (one extra life per round). Newer ones:
+  - Bubble Shield blocks grabs and bounces hits back.
+  - Jetpack is a short burst of flight that refuels when you land.
+  - Freeze Ray turns a target to ice for 2.4 s.
+  - Leaf Blower blows people and things away.
+  - Rubber Body makes you bounce instead of going splat.
+  - Cactus Skin makes anyone carrying you drop you.
+  - Revenge makes you faster and stronger for a moment after you get knocked down.
+- Battle maps are 30% wider than before. Heights are unchanged, so every jump and ledge still works.
 - Maps can be smashed: brick walls, crates, rocks, ship railings and more break when hit by thrown players, heavy objects, explosions or slams. Their rubble can be picked up and thrown.
 - Maps are big at the start and fall apart over the round. After about 20 seconds (about 30 in other modes), the outer floor slabs start to crumble: a slab shakes and glows red, then drops. In FFA this speeds up until only the core is left. Other modes stop at half, and keep the slabs under spawns, hills and checkpoints. Races don't crumble at all.
 - TNT blows holes straight through the floor. Meteors and lava bombs wear it down more slowly.

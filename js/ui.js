@@ -1,6 +1,6 @@
 // DOM UI: lobby panel (vote / shop / players), HUD, kill feed, popups, results.
 import { MAPS, VOTE_MAPS } from './maps.js';
-import { MODES, UPGRADES, MOVES, UP_COST, UP_MAX, F, upCost } from './config.js';
+import { MODES, UPGRADES, MOVES, UP_COST, UP_MAX, F, upCost, ACC, ACC_SLOTS } from './config.js';
 import { isTouch } from './input.js';
 
 const $ = (id) => document.getElementById(id);
@@ -8,7 +8,12 @@ const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt
 const CAUSE_IC = { lava: '🔥', water: '💦', fall: '💨', space: '🌌', bomb: '💣' };
 const kb = (k) => `<kbd>${k}</kbd>`;
 // how to use a move on a phone (the rest just have their own icon button)
-const TOUCH_USE = { djump: 'tap ⤒ again in the air', glide: 'hold ⤒ while falling', pound: 'tap ⤓ in the air', kick: 'hold the 🦶 button, let go to kick', clap: 'hold the 👏 button, let go to clap' };
+const TOUCH_USE = { djump: 'tap ⤒ again in the air', glide: 'hold ⤒ while falling', pound: 'tap ⤓ in the air', kick: 'hold the 🦶 button, let go to kick', clap: 'hold the 👏 button, let go to clap', jet: 'hold the 🎒 button', blower: 'hold the 🍃 button' };
+// accessory picker (menu + Style tab): one row of buttons per slot
+export function renderStyle(el, acc, onPick) {
+  el.innerHTML = Object.keys(ACC).map(slot => `<div class="slot"><b>${ACC_SLOTS[slot]}</b>${Object.keys(ACC[slot]).map(k => { const d = ACC[slot][k]; return `<button data-s="${slot}" data-k="${k}" class="${(acc[slot] || 'none') === k ? 'on' : ''}" title="${esc(d.name)}${d.anim ? ' (animated)' : ''}">${d.icon}${d.anim ? '<i>✦</i>' : ''}</button>`; }).join('')}</div>`).join('');
+  for (const b of el.querySelectorAll('button')) b.onclick = () => onPick(b.dataset.s, b.dataset.k);
+}
 const fmtT = (s) => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 
 export class UI {
@@ -32,7 +37,7 @@ export class UI {
   }
   tab(name) {
     for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('on', b.dataset.tab === name);
-    for (const s of ['vote', 'shop', 'players']) $('t' + s[0].toUpperCase() + s.slice(1)).classList.toggle('on', s === name);
+    for (const s of ['vote', 'shop', 'style', 'players']) $('t' + s[0].toUpperCase() + s.slice(1)).classList.toggle('on', s === name);
   }
   showPanel(on) {
     this.panelOpen = on;
@@ -93,6 +98,7 @@ export class UI {
     for (const el of $('ups').children) { el.classList.toggle('on', el.dataset.up === this.sel); el.onclick = () => pickCard(el.dataset.up); }
     for (const el of $('moves').children) { el.classList.toggle('on', el.dataset.mv === this.sel); el.onclick = () => pickCard(el.dataset.mv); }
     this.renderInfo(me, money, shopOpen);
+    renderStyle($('panelStyle'), this.app.acc || {}, (slot, k) => { this.app.setAcc(slot, k); this.app.sfx.play('click'); this.renderPanel(); });
     $('plist').innerHTML = m.players.map(p => `<div class="pl ${p.id === this.myId ? 'me' : ''}"><span class="dot" style="background:${esc(p.color)}"></span><span class="nm">${esc(p.name)}${p.host ? ' 👑' : ''}${p.bot ? ' 🤖' : ''}<small>${p.wins} wins · ${p.kos} KOs · power ${p.power}</small></span><span class="m">$${p.money}</span></div>`).join('');
     $('autoT').textContent = m.phase === 'lobby' && m.auto > 0 ? `Next round in ${Math.ceil(m.auto)}s` : m.phase === 'lobby' ? (me?.host ? 'Vote, then press Start' : 'Waiting for host…') : 'Voting for the next round';
   }
@@ -164,6 +170,15 @@ export class UI {
       const c = h.cp?.[me]; const n = client.inst?.cps.length || 1;
       info = h.fin?.includes(me) ? 'Finished!' : c ? `Lap ${Math.min(2, c[0] + 1)}/2 · ${c[1] + 1}/${n}` : '';
       board = ids.sort((a, b) => (h.fin.indexOf(a) + 1 || 99) - (h.fin.indexOf(b) + 1 || 99) || h.sc[b] - h.sc[a]).map(id => [id, h.fin.includes(id) ? '🏁' : h.sc[id]]);
+    }
+    if (h.mode === 'bounty') {
+      info = `${Math.floor(h.sc[me] || 0)} / 15 KOs${h.bty === me ? ' · 🎯 YOU HAVE THE BOUNTY' : ''}`;
+      board = ids.sort((a, b) => h.sc[b] - h.sc[a]).map(id => [id, (id === h.bty ? '🎯 ' : '') + Math.floor(h.sc[id])]);
+    }
+    if (h.mode === 'infect') {
+      const z = h.zom || [];
+      info = !h.inf ? 'Infection starting…' : z.includes(me) ? `🧟 ZOMBIE · ${h.hum} humans left` : `🧍 SURVIVE · ${h.hum} humans left`;
+      board = ids.sort((a, b) => (z.includes(a) - z.includes(b)) || h.sc[b] - h.sc[a]).map(id => [id, z.includes(id) ? '🧟' : '🧍']);
     }
     if (h.mode === 'potato') info = h.bomb >= 0 ? `${h.bomb === me ? 'YOU' : client.name(h.bomb)} · ${Math.max(0, h.bl).toFixed(1)}s` : 'Bomb incoming';
     $('info').textContent = info;

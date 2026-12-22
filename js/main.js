@@ -2,11 +2,11 @@
 import { Engine, autoQuality } from './engine.js';
 import { Input, isTouch } from './input.js';
 import { Sfx } from './audio.js';
-import { UI } from './ui.js';
+import { UI, renderStyle } from './ui.js';
 import { Client } from './client.js';
 import { Server } from './host.js';
 import { HostNet, ClientNet, makeCode } from './net.js';
-import { COLORS } from './config.js';
+import { COLORS, cleanAcc } from './config.js';
 import { VOTE_MAPS } from './maps.js';
 
 const $ = (id) => document.getElementById(id);
@@ -31,7 +31,16 @@ $('name').value = store.get('name', '');
 function renderSwatches() {
   $('swatches').innerHTML = COLORS.map(c => `<button style="background:${c}" data-c="${c}" class="${c === myColor ? 'on' : ''}" aria-label="color ${c}"></button>`).join('') +
     `<input type="color" id="customColor" value="${/^#[0-9a-f]{6}$/i.test(myColor) ? myColor : '#ff5e3a'}" title="Custom color">`;
-  for (const b of $('swatches').querySelectorAll('button')) b.onclick = () => { myColor = b.dataset.c; store.set('color', myColor); renderSwatches(); app.sfx.unlock(); app.sfx.play('click'); };
+  for (const b of $('swatches').querySelectorAll('button')) b.onclick = () => { myColor = b.dataset.c; store.set('color', myColor); renderSwatches();
+// accessories: saved locally, shown in the menu and the Style tab, and sent to the host when changed in-game
+app.acc = cleanAcc(store.get('acc', {}));
+app.setAcc = (slot, k) => {
+  app.acc = cleanAcc({ ...app.acc, [slot]: k }); store.set('acc', app.acc);
+  renderMenuStyle();
+  if (app.client && !app.attract) app.send({ t: 'style', acc: app.acc });
+};
+function renderMenuStyle() { renderStyle($('menuStyle'), app.acc, (slot, k) => { app.setAcc(slot, k); app.sfx.unlock(); app.sfx.play('click'); }); }
+renderMenuStyle(); app.sfx.unlock(); app.sfx.play('click'); };
   $('customColor').oninput = (e) => { myColor = e.target.value; store.set('color', myColor); for (const b of $('swatches').querySelectorAll('button')) b.classList.remove('on'); };
 }
 renderSwatches();
@@ -74,7 +83,7 @@ function startLocal(code, bots, attract = false) {
   app.server = server; app.client = client; app.remote = false; app.attract = attract; app.sfx.muted = attract;
   let id = -1;
   app.send = (m) => { if (id >= 0) server.onMessage(id, m); };
-  id = server.join({ name: attract ? 'Spectator' : playerName(), color: myColor, spectate: attract }, (m) => client.onMessage(m), false);
+  id = server.join({ name: attract ? 'Spectator' : playerName(), color: myColor, acc: app.acc, spectate: attract }, (m) => client.onMessage(m), false);
   for (let i = 0; i < bots; i++) server.addBot();
   return { server, client, id };
 }
@@ -119,7 +128,7 @@ $('bJoin').onclick = () => {
   app.client = client;
   app.firstLobby = true;
   let entered = false;
-  app.net = new ClientNet(code, { t: 'hello', name: playerName(), color: myColor }, (m) => {
+  app.net = new ClientNet(code, { t: 'hello', name: playerName(), color: myColor, acc: app.acc }, (m) => {
     if (!entered && !(m instanceof ArrayBuffer) && m.t === 'welcome') { entered = true; enterGame(); }
     client.onMessage(m);
   }, (why) => backToMenu(why), (err) => { menuMsg(err); if (!entered) startAttract(); });

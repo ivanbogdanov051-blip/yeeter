@@ -17,7 +17,7 @@ export const F = {
 export const CHG_KIND = { throw: 0, push: 1, kick: 2, clap: 3 };
 
 // input buttons
-export const B = { JUMP: 1, GRAB: 2, ACT: 4, DASH: 8, KICK: 16, CLAP: 32, POUND: 64, HOOK: 128, UPPER: 256, BLINK: 512, TNT: 1024 };
+export const B = { JUMP: 1, GRAB: 2, ACT: 4, DASH: 8, KICK: 16, CLAP: 32, POUND: 64, HOOK: 128, UPPER: 256, BLINK: 512, TNT: 1024, SHIELD: 2048, JET: 4096, FREEZE: 8192, BLOW: 16384 };
 
 export const COLORS = ['#ff4757', '#ff9f1a', '#ffd32a', '#7bed9f', '#2ed573', '#1e90ff', '#70a1ff',
   '#a55eea', '#ff6bcb', '#f8f8f8', '#57606f', '#e17055', '#00cec9', '#fd79a8'];
@@ -56,6 +56,13 @@ export const MOVES = {
   pockettnt: { name: 'Pocket TNT', icon: '🧨', key: 'T', cost: 400, desc: 'Pull a lit stick of TNT out of your pocket (every 12 s)' },
   demo: { name: 'Demolisher', icon: '🔨', key: 'passive', cost: 300, desc: 'Everything you throw, hit or slam smashes walls 2.5x harder' },
   rebound: { name: 'Second Wind', icon: '🔁', key: 'passive', cost: 650, desc: 'Once per round, falling off sends you back to a spawn instead of knocking you out' },
+  shield: { name: 'Bubble Shield', icon: '🫧', key: 'H', cost: 350, desc: 'A 3 s bubble: nobody can grab you, hits barely move you and bounce back at the attacker (every 13 s)' },
+  jet: { name: 'Jetpack', icon: '🎒', key: 'J (hold)', cost: 450, desc: 'Hold to fly up for about a second. Refuels when you land. Great for saving yourself' },
+  freeze: { name: 'Freeze Ray', icon: '❄️', key: 'K', cost: 400, desc: 'Freeze whoever you aim at solid for 2.4 s. A hard hit shatters the ice (every 7 s)' },
+  blower: { name: 'Leaf Blower', icon: '🍃', key: 'L (hold)', cost: 350, desc: 'Hold to blast a gale in front of you that pushes people and objects away' },
+  rubber: { name: 'Rubber Body', icon: '🏀', key: 'passive', cost: 300, desc: 'You bounce off walls and floors instead of going splat, and big drops don\'t knock you over' },
+  cactus: { name: 'Cactus Skin', icon: '🌵', key: 'passive', cost: 300, desc: 'Prickly! Anyone holding you drops you after 1.4 s and stumbles back' },
+  revenge: { name: 'Revenge', icon: '😤', key: 'passive', cost: 350, desc: 'Getting knocked down makes you angry: 4 s of extra speed and much stronger throws and pushes' },
 };
 
 export const MODES = {
@@ -64,6 +71,8 @@ export const MODES = {
   race: { name: 'Race', icon: '🏁', desc: 'Hit every checkpoint, 2 laps. Shoving is encouraged.', time: 180 },
   potato: { name: 'Hot Potato', icon: '💣', desc: 'Pass the bomb by throwing it or shoving people. Don\'t be holding it!', time: 240 },
   gold: { name: 'Gold Rush', icon: '🪙', desc: 'Grab coins. Knock people over to make them spill theirs!', time: 120 },
+  bounty: { name: 'Bounty Brawl', icon: '🎯', desc: 'Everyone respawns. +1 for every player you knock off, the leader is worth 3, falling off on your own costs 1. First to 15!', time: 150 },
+  infect: { name: 'Infection', icon: '🧟', desc: 'Zombies turn anyone they hold for 1.3 s: mash to break free! Humans: throw zombies off and survive the clock. Fall off and you turn too!', time: 120 },
 };
 
 // throwable object types
@@ -88,6 +97,41 @@ export const OBJ_BY_ID = {};
 for (const k in OBJ) { OBJ[k].key = k; OBJ_BY_ID[OBJ[k].id] = OBJ[k]; }
 export const THROWABLE = ['crate', 'tnt', 'beach', 'bowling', 'banana', 'fish', 'anvil', 'duck'];
 
+// cosmetic accessories, picked in the menu or the Style tab. anim = it moves
+export const ACC = {
+  hat: {
+    none: { name: 'None', icon: '🚫' }, tophat: { name: 'Top Hat', icon: '🎩' }, crown: { name: 'Crown', icon: '👑' },
+    cowboy: { name: 'Cowboy', icon: '🤠' }, party: { name: 'Party Hat', icon: '🥳' }, viking: { name: 'Viking', icon: '⚔️' },
+    chef: { name: 'Chef', icon: '👨‍🍳' }, cone: { name: 'Traffic Cone', icon: '🚧' }, propeller: { name: 'Propeller Cap', icon: '🚁', anim: 1 },
+    halo: { name: 'Halo', icon: '😇', anim: 1 }, bunny: { name: 'Bunny Ears', icon: '🐰', anim: 1 }, antenna: { name: 'Antenna', icon: '📡', anim: 1 },
+    flame: { name: 'Flame Head', icon: '🔥', anim: 1 },
+  },
+  face: {
+    none: { name: 'None', icon: '🚫' }, shades: { name: 'Shades', icon: '😎' }, mustache: { name: 'Mustache', icon: '🥸' },
+    monocle: { name: 'Monocle', icon: '🧐' }, clown: { name: 'Clown Nose', icon: '🤡' }, visor: { name: 'Robo Visor', icon: '🤖', anim: 1 },
+    googly: { name: 'Googly Eyes', icon: '👀', anim: 1 },
+  },
+  back: {
+    none: { name: 'None', icon: '🚫' }, shell: { name: 'Turtle Shell', icon: '🐢' }, fin: { name: 'Shark Fin', icon: '🦈' },
+    cape: { name: 'Hero Cape', icon: '🦸', anim: 1 }, wings: { name: 'Angel Wings', icon: '👼', anim: 1 }, tail: { name: 'Dragon Tail', icon: '🐉', anim: 1 },
+    balloon: { name: 'Balloon', icon: '🎈', anim: 1 },
+  },
+  aura: {
+    none: { name: 'None', icon: '🚫' }, sparkle: { name: 'Sparkles', icon: '✨', anim: 1 }, hearts: { name: 'Love', icon: '💕', anim: 1 },
+    rainbow: { name: 'Rainbow Trail', icon: '🌈', anim: 1 }, bubbles: { name: 'Bubbles', icon: '🫧', anim: 1 }, storm: { name: 'Storm Cloud', icon: '⛈️', anim: 1 },
+  },
+};
+export const ACC_SLOTS = { hat: 'Hat', face: 'Face', back: 'Back', aura: 'Aura' };
+export function cleanAcc(a) {
+  const o = {};
+  for (const k in ACC) o[k] = a && typeof a[k] === 'string' && ACC[k][a[k]] ? a[k] : 'none';
+  return o;
+}
+export function randomAcc(rng = Math.random) {
+  const o = {};
+  for (const k in ACC) { const keys = Object.keys(ACC[k]); o[k] = rng() < 0.45 ? 'none' : keys[1 + Math.floor(rng() * (keys.length - 1))]; }
+  return o;
+}
 export function upCost(level) { return UP_COST[level] ?? Infinity; }
 export function power(info) { return 100 + (info.spent || 0); }
 

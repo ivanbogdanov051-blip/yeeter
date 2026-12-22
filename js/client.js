@@ -10,6 +10,8 @@ const tq = new THREE.Quaternion(), tq2 = new THREE.Quaternion(), tv = new THREE.
 const UPV = new THREE.Vector3(0, 1, 0), tv3 = new THREE.Vector3(), tv4 = new THREE.Vector3();
 const camRay = new THREE.Raycaster();
 
+const BUBBLE_GEO = new THREE.SphereGeometry(0.95, 20, 14);
+const LEAF = ['#ffffff', '#e8f5e9', '#8bc34a', '#c0ca33', '#ff9f43'].map(c => new THREE.Color(c));
 function decode(buf) {
   const dv = new DataView(buf); let o = 0;
   const tick = dv.getUint32(o); o += 4;
@@ -20,12 +22,13 @@ function decode(buf) {
     const flags = dv.getUint16(o); o += 2;
     const chg = dv.getUint8(o) / 255; o += 1;
     const ex = dv.getUint8(o); o += 1;
+    const ex2 = dv.getUint8(o); o += 1;
     const P = new Float32Array(NP * 3), Q = new Float32Array(NP * 4);
     for (let k = 0; k < NP; k++) {
       P[k * 3] = dv.getInt16(o) / 100; P[k * 3 + 1] = dv.getInt16(o + 2) / 100; P[k * 3 + 2] = dv.getInt16(o + 4) / 100; o += 6;
       Q[k * 4] = dv.getInt16(o) / 32767; Q[k * 4 + 1] = dv.getInt16(o + 2) / 32767; Q[k * 4 + 2] = dv.getInt16(o + 4) / 32767; Q[k * 4 + 3] = dv.getInt16(o + 6) / 32767; o += 8;
     }
-    pmap.set(id, { id, flags, chg, ex, P, Q });
+    pmap.set(id, { id, flags, chg, ex, ex2, P, Q });
   }
   const no = dv.getUint16(o); o += 2;
   const objs = new Map();
@@ -109,7 +112,7 @@ export class Client {
         this.lobby = m;
         for (const p of m.players) this.players.set(p.id, p);
         for (const id of [...this.players.keys()]) if (!m.players.find(p => p.id === id)) { this.players.delete(id); this.dropView(id); }
-        for (const p of m.players) { const v = this.views.get(p.id); if (v && v.color !== p.color) this.dropView(p.id); }
+        for (const p of m.players) { const v = this.views.get(p.id); if (v && (v.color !== p.color || v.accKey !== JSON.stringify(p.acc || {}))) this.dropView(p.id); }
         ui.lobby(m, this.myId);
         break;
       case 'round': this.loadMap(m.map, m.mode, m.lobby); ui.round(m); break;
@@ -164,14 +167,14 @@ export class Client {
     this.fx.dispose();
     document.getElementById('texts').innerHTML = '';
   }
-  dropView(id) { const v = this.views.get(id); if (v) { v.dispose(this.scene); this.views.delete(id); } }
+  dropView(id) { const v = this.views.get(id); if (v) { if (v.bubble) { this.scene.remove(v.bubble); v.bubble.material.dispose(); } v.dispose(this.scene); this.views.delete(id); } }
   getView(id) {
     let v = this.views.get(id);
     if (!v) {
       const p = this.players.get(id);
       if (!p) return null;
-      v = new CharacterView(this.scene, p.color, p.name, this.engine.q.low);
-      v.color = p.color; v.tag.visible = id !== this.myId;
+      v = new CharacterView(this.scene, p.color, p.name, this.engine.q.low, p.acc);
+      v.color = p.color; v.accKey = JSON.stringify(p.acc || {}); v.tag.visible = id !== this.myId;
       this.views.set(id, v);
     }
     return v;
@@ -240,14 +243,14 @@ export class Client {
       const P = new Float32Array(NP * 3), Q = new Float32Array(NP * 4);
       for (let i = 0; i < NP * 3; i++) P[i] = pa.P[i] + (pb.P[i] - pa.P[i]) * al;
       for (let i = 0; i < NP; i++) { tq.fromArray(pa.Q, i * 4); tq2.fromArray(pb.Q, i * 4); tq.slerp(tq2, al); tq.toArray(Q, i * 4); }
-      const st = { id, flags: pb.flags, chg: pb.chg, ex: pb.ex, P, Q };
+      const st = { id, flags: pb.flags, chg: pb.chg, ex: pb.ex, ex2: pb.ex2, P, Q };
       this.cur.set(id, st);
-      if (pb.flags & F.DEAD) { v.setVisible(false); continue; }
+      if (pb.flags & F.DEAD) { v.setVisible(false); if (v.bubble) v.bubble.visible = false; continue; }
       v.setVisible(true);
       v.setPose(P, Q);
       this.effects(id, v, st, dt);
     }
-    for (const [id, v] of this.views) if (!seen.has(id)) v.setVisible(false);
+    for (const [id, v] of this.views) if (!seen.has(id)) { v.setVisible(false); if (v.bubble) v.bubble.visible = false; }
     // objects
     for (const [id, ob] of b.objs) {
       const oa = a.objs.get(id) || ob;
@@ -325,8 +328,66 @@ export class Client {
     vs.ground = ground; vs.vy = vs.vel.y;
     if (st.ex & 2 && Math.random() < 0.3) this.fx.sparks(P[0] + (Math.random() - 0.5), P[1] - 0.9, P[2] + (Math.random() - 0.5), 1, '#ffd32a', 1.5, 0.6, 0.15, 2);
     if (f & F.BOMB && Math.random() < 0.2) this.fx.sparks(P[6], P[7] + 0.4, P[8], 1, '#ff5533', 1.5, 0.4, 0.15, 1);
+    this.extraFx(v, st, dt, hs, ground, mine);
     // first person: hide own head
     if (mine) v.meshes[2].visible = this.fpB < 0.5;
+  }
+  // shop-ability visuals, mode markers and accessories
+  extraFx(v, st, dt, hs, ground, mine) {
+    const f = st.flags, P = st.P, ex = st.ex, ex2 = st.ex2 || 0, fx = this.fx, t = this.t, rag = !!(f & F.RAG);
+    // body tint: frozen beats zombie
+    v.setTint(ex & 64 ? '#bfeaff' : ex2 & 2 ? '#78b84a' : null, ex & 64 ? 0.75 : 0.55);
+    // bubble shield
+    if (ex & 16) {
+      if (!v.bubble) {
+        v.bubble = new THREE.Mesh(BUBBLE_GEO, new THREE.MeshBasicMaterial({ color: '#8fe8ff', transparent: true, opacity: 0.22, depthWrite: false, blending: THREE.AdditiveBlending }));
+        this.scene.add(v.bubble);
+      }
+      v.bubble.visible = true; v.bubble.position.set(P[3], P[4] + 0.1, P[5]);
+      const k = 1 + Math.sin(t * 9) * 0.04; v.bubble.scale.set(k, k * 1.08, k);
+      v.bubble.material.opacity = 0.18 + Math.sin(t * 5) * 0.06;
+      if (Math.random() < 0.25) { const a = Math.random() * 6.28, b = Math.random() * 3.14; fx.sparks(P[3] + Math.sin(b) * Math.cos(a) * 0.95, P[4] + Math.cos(b) * 0.95, P[5] + Math.sin(b) * Math.sin(a) * 0.95, 1, '#c8f6ff', 0.3, 0.4, 0.12, 0); }
+    } else if (v.bubble) v.bubble.visible = false;
+    // jetpack flame
+    if (ex & 32) { fx.fire(P[3] - Math.sin(0) * 0, P[4] - 0.55, P[5], 0.8); fx.sparks(P[3], P[4] - 0.6, P[5], 1, '#ffb347', 3, 0.3, 0.12, -6); fx.trail(P[3], P[4] - 0.8, P[5], '#999999', 0.5, 0.5); }
+    // frozen: frosty sparkles
+    if ((ex & 64) && Math.random() < 0.3) fx.sparks(P[3] + (Math.random() - 0.5) * 0.6, P[4] + (Math.random() - 0.5) * 0.8, P[5] + (Math.random() - 0.5) * 0.6, 1, '#e8fbff', 0.6, 0.6, 0.12, -1);
+    // leaf blower: a stream of air and leaves out of the front
+    if (ex & 128) {
+      tq.fromArray(st.Q, 4); tv.set(0, 0, 1).applyQuaternion(tq); tv.y = 0; tv.normalize();
+      const x = P[3] + tv.x * 0.6, y = P[4] + 0.1, z = P[5] + tv.z * 0.6;
+      for (let i = 0; i < 3; i++) {
+        const sp = 9 + Math.random() * 6, a = (Math.random() - 0.5) * 0.7, c = Math.cos(a), sn = Math.sin(a);
+        const dx = tv.x * c - tv.z * sn, dz = tv.z * c + tv.x * sn;
+        fx.norm.add(x, y, z, dx * sp, (Math.random() - 0.4) * 2, dz * sp, 0.55, 0.22, 0.6, LEAF[Math.floor(Math.random() * LEAF.length)], 0, 1, 0.55);
+      }
+      if (Math.random() < 0.15) this.app.sfx.play('dash', [x, y, z], 0.25);
+    }
+    // revenge: steaming mad
+    if ((ex2 & 1) && Math.random() < 0.35) fx.puff(P[6], P[7] + 0.25, P[8], 1, '#ff5544', 0.15, 1.5, 0.5, 0.15, 0.5, 2, 0.6);
+    // bounty target
+    if (ex2 & 4) { const a = t * 4; for (let i = 0; i < 2; i++) { const b = a + i * Math.PI; if (Math.random() < 0.6) fx.sparks(P[6] + Math.cos(b) * 0.4, P[7] + 0.5 + (v.tagY - 0.55), P[8] + Math.sin(b) * 0.4, 1, '#ff3b3b', 0.3, 0.3, 0.16, 0); } }
+    // zombie drool / green haze
+    if ((ex2 & 2) && Math.random() < 0.08) fx.puff(P[6], P[7], P[8], 1, '#9be36b', 0.2, 0.5, 0.8, 0.15, 0.4, 0.3, 0.35);
+    // accessories
+    const acc = v.acc;
+    if (acc) {
+      v.animate({ t, dt, speed: hs, air: !ground && !rag, rag });
+      const far = !this.near(P[3], P[4], P[5], 40);
+      if (!far) {
+        if (acc.hat === 'flame' && !(mine && this.fpB > 0.5) && Math.random() < 0.8) fx.fire(P[6], P[7] + 0.25, P[8], 0.55);
+        switch (acc.aura) {
+          case 'sparkle': if (Math.random() < 0.18) fx.sparks(P[3] + (Math.random() - 0.5) * 0.9, P[4] + (Math.random() - 0.4) * 1.3, P[5] + (Math.random() - 0.5) * 0.9, 1, Math.random() < 0.5 ? '#fff3a0' : '#ffffff', 0.4, 0.7, 0.14, 0); break;
+          case 'hearts': if (Math.random() < 0.08) fx.sparks(P[3] + (Math.random() - 0.5) * 0.6, P[4] + 0.3, P[5] + (Math.random() - 0.5) * 0.6, 1, Math.random() < 0.5 ? '#ff6b9d' : '#ff2e63', 0.3, 1.2, 0.2, 1.5); break;
+          case 'rainbow': if (hs > 2.5 || rag) fx.trail(P[3], P[4] - 0.1, P[5], new THREE.Color().setHSL((t * 0.6) % 1, 0.9, 0.6), 0.42, 0.55); break;
+          case 'bubbles': if (Math.random() < 0.1) fx.sparks(P[3] + (Math.random() - 0.5) * 0.8, P[4] - 0.2, P[5] + (Math.random() - 0.5) * 0.8, 1, '#aeeaff', 0.3, 1.4, 0.16, 1.2); break;
+          case 'storm':
+            if (Math.random() < 0.3) fx.puff(P[6] + (Math.random() - 0.5) * 0.5, P[7] + 0.95 + (v.tagY - 0.55) * 0.5, P[8] + (Math.random() - 0.5) * 0.5, 1, '#5b6170', 0.2, 0.2, 0.7, 0.25, 0.45, 0, 0.6);
+            if (Math.random() < 0.02) fx.sparks(P[6], P[7] + 0.85, P[8], 4, '#d8f0ff', 3, 0.15, 0.1, -10);
+            break;
+        }
+      }
+    }
   }
   updateMarkers() {
     const h = this.hud;
@@ -599,6 +660,21 @@ export class Client {
       case 'whoosh': fx.puff(e[1], e[2], e[3], 4, '#ffffff', 0.2, 2, 0.3, 0.2, 0.6); sfx.play('dash', P(1), 0.4); break;
       case 'blink': for (const o of [1, 4]) { fx.sparks(e[o], e[o + 1], e[o + 2], 22, '#c58bff', 4, 0.5, 0.18, 0); fx.ring(e[o], e[o + 1] - 0.6, e[o + 2], 1.3, '#c58bff', 0.35); } { const n = 10; for (let i = 0; i <= n; i++) { const t = i / n; fx.trail(e[1] + (e[4] - e[1]) * t, e[2] + (e[5] - e[2]) * t, e[3] + (e[6] - e[3]) * t, '#c58bff', 0.3, 0.35); } } sfx.play('pad', P(4), 0.7); break;
       case 'skid': fx.dust(e[1], e[2], e[3], 2, 0.7); break;
+      case 'shield': fx.ring(e[1], e[2], e[3], 1.4, '#8fe8ff', 0.4); fx.sparks(e[1], e[2], e[3], 16, '#c8f6ff', 3, 0.5, 0.15, 0); sfx.play('pad', P(1), 0.6); if (e[4] === this.myId) ui.pop('🫧 Shield up!'); break;
+      case 'shieldhit': fx.sparks(e[1], e[2], e[3], 8, '#8fe8ff', 4, 0.3, 0.14, 0); fx.ring(e[1], e[2], e[3], 1.1, '#c8f6ff', 0.25); sfx.play('boing', P(1), 0.5); if (Math.random() < 0.4) this.text('BLOCKED!', e[1], e[2] + 0.9, e[3]); break;
+      case 'freeze': {
+        const [, x1, y1, z1, x2, y2, z2, k] = e, n = 22;
+        for (let i = 0; i <= n; i++) { const tt = i / n; fx.trail(x1 + (x2 - x1) * tt, y1 + (y2 - y1) * tt, z1 + (z2 - z1) * tt, '#9be7ff', 0.22, 0.25 + tt * 0.2); }
+        fx.sparks(x2, y2, z2, k === 1 ? 26 : 8, '#e8fbff', 4, 0.6, 0.15, -4);
+        if (k === 1) { fx.chunks(x2, y2, z2, 8, ['#e6f7ff', '#bfe6fb'], 3, 0.15); this.text('FROZEN!', x2, y2 + 0.9, z2, 'hot'); }
+        sfx.play('crack', [x2, y2, z2], 0.7); sfx.play('dash', [x1, y1, z1], 0.4);
+        break;
+      }
+      case 'zgrab': fx.puff(e[1], e[2], e[3], 6, '#8fd65a', 0.3, 1.5, 0.6, 0.2, 0.6, 0.5, 0.5); this.text('NOM!', e[1], e[2] + 0.8, e[3], 'hot'); if (e[4] === this.myId) ui.pop('🧟 A ZOMBIE GOT YOU! MASH TO ESCAPE!', 'bad'); break;
+      case 'jet': fx.puff(e[1], e[2], e[3], 1, '#cccccc', 0.15, 1, 0.5, 0.2, 0.6, -0.5, 0.4); if (Math.random() < 0.5) sfx.play('dash', P(1), 0.2); break;
+      case 'ouch': fx.sparks(e[1], e[2], e[3], 14, '#7bed9f', 4, 0.35, 0.14); sfx.play('bonk', P(1)); this.text('OUCH! PRICKLY!', e[1], e[2] + 0.9, e[3], 'hot'); break;
+      case 'rage': fx.ring(e[1], e[2] + 0.1, e[3], 1.6, '#ff4444', 0.4); fx.sparks(e[1], e[2] + 1, e[3], 18, '#ff5544', 4, 0.5, 0.16, 0); sfx.play('whistle', P(1), 0.5); this.text('REVENGE!', e[1], e[2] + 1.6, e[3], 'hot'); if (e[4] === this.myId) ui.pop('😤 REVENGE! Faster and stronger for 4 s'); break;
+      case 'infect': fx.puff(e[1], e[2], e[3], 14, '#8fd65a', 0.5, 2, 0.8, 0.3, 1, 0.5, 0.6); fx.sparks(e[1], e[2], e[3], 14, '#b7f27a', 3, 0.5, 0.15, 0); sfx.play('struggle', P(1)); this.text('BRAINS!', e[1], e[2] + 1, e[3], 'hot'); if (e[4] === this.myId) { ui.big('YOU WERE INFECTED!', 'Grab the humans!', 'bad'); sfx.play('lose'); } break;
       case 'quake': sfx.play('rumble', null, 0.6); for (let i = 0; i < 6; i++) { const [x, y, z] = fx.around(10); fx.dust(x, this.camT.y - 0.9, z, 2, 1); } break;
       case 'slipoff': this.text('SLIP!', e[1], e[2] + 0.5, e[3]); break;
       case 'drop': fx.ring(e[1], e[2] + 0.1, e[3], 2.2, '#ff5e3a', 1.4, 0.9); fx.sparks(e[1], e[2] + 0.2, e[3], 12, '#ffd32a', 3, 0.8, 0.2, 2); sfx.play('whistle', P(1), 0.7); break;

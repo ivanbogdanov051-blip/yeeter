@@ -22,6 +22,17 @@ function safeAhead(sim, a, dx, dz, dist) {
   const g = groundAt(sim, p.x + dx * dist, feet + 1, p.z + dz * dist);
   return g !== null && g > feet - 1.6;
 }
+// a hole or edge ahead: find a way around it (sideways first, then back off) instead of always heading for
+// the middle of the map, which may be on the far side of the very hole you're looking at
+function detour(sim, a, dx, dz, c) {
+  const p = a.ctrl.position, cx = c[0] - p.x, cz = c[1] - p.z;
+  const side = dx * cz - dz * cx >= 0 ? 1 : -1; // try the side that also leans toward the middle first
+  for (const ang of [0.8 * side, -0.8 * side, 1.6 * side, -1.6 * side, 2.4 * side, -2.4 * side, Math.PI]) {
+    const cs = Math.cos(ang), sn = Math.sin(ang), x = dx * cs - dz * sn, z = dz * cs + dx * sn;
+    if (safeAhead(sim, a, x, z, 2.1) && safeAhead(sim, a, x, z, 1.0)) return [x, z];
+  }
+  const l = Math.max(0.1, Math.hypot(cx, cz)); return [cx / l, cz / l];
+}
 function press(ai, m, dur, delay = 0) { ai.btn.push({ m, from: ai.clock + delay, until: ai.clock + delay + dur }); }
 const rr = (a, b) => a + Math.random() * (b - a);
 
@@ -58,7 +69,8 @@ export function botThink(sim, a, dt) {
   ai.hangT = null;
   if (sim.phase === 'intro') { sim.setInput(a.id, inp); return; }
   const p = a.ctrl.position, c = sim.map.center, m = sim.modeId;
-  const others = sim.actors.filter(o => o !== a && (o.state === 'stand' || o.state === 'rag') && !o.heldBy && !o.out);
+  const inf = m === 'infect' && sim.infStarted;
+  const others = sim.actors.filter(o => o !== a && (o.state === 'stand' || o.state === 'rag') && !o.heldBy && !o.out && (!inf || o.zom !== a.zom));
   const pos = (o) => o.state === 'stand' ? o.ctrl.position : o.parts[1].position;
   const d2 = (q) => Math.hypot(q.x - p.x, q.z - p.z);
 
@@ -76,6 +88,7 @@ export function botThink(sim, a, dt) {
       if (o.state === 'rag') s *= 0.85;
       if (m === 'gold') s -= o.score * 0.5;
       if (m === 'koth' && o.inHill) s -= 6;
+      if (m === 'bounty' && o.id === sim.bountyId) s -= 7;
       if (ai.persona === 'sneaky' && o.state === 'stand' && o.holding) s += 6;
       if (s < bd) { bd = s; best = o; }
     }
@@ -97,6 +110,11 @@ export function botThink(sim, a, dt) {
     let best = null, bd = 1e9;
     for (const o of sim.objs) if (o.type === 'coin') { const dd = d2(o.body.position) + Math.abs(o.body.position.y - p.y) * 2; if (dd < bd) { bd = dd; best = o; } }
     if (best && (!tgt || bd < d2(pos(tgt)) * 1.4 || tgt.score < 2)) { goal = [best.body.position.x, best.body.position.z]; chase = false; }
+  } else if (inf && !a.zom) {
+    // human: keep away from the nearest zombie unless it's right on top of us (then fight it off)
+    let zb = null, zd = 1e9;
+    for (const o of others) { const dd = d2(pos(o)); if (dd < zd) { zd = dd; zb = o; } }
+    if (zb && zd < 9 && !(zd < 2 && R() < aggro)) { const hp = pos(zb); goal = [p.x + (p.x - hp.x) * 2 + (c[0] - p.x) * 0.6, p.z + (p.z - hp.z) * 2 + (c[1] - p.z) * 0.6]; chase = false; }
   } else if (m === 'potato') {
     const holder = sim.bomb && sim.actorById(sim.bombOwner);
     if (holder && holder !== a && d2(pos(holder)) < 8) { const hp = pos(holder); goal = [p.x + (p.x - hp.x) * 2 + (c[0] - p.x) * 0.7, p.z + (p.z - hp.z) * 2 + (c[1] - p.z) * 0.7]; chase = false; }
@@ -143,7 +161,10 @@ export function botThink(sim, a, dt) {
     if (Math.hypot(ax, az) < 0.1) { ax = Math.sin(a.yaw); az = Math.cos(a.yaw); }
     inp.yaw = Math.atan2(ax, az) + ai.aimErr;
     inp.b |= B.GRAB;
-    if (a.holding.kind === 'o' && a.holding.o.type === 'bomb') {
+    if (inf && a.zom && a.holding.kind === 'p' && !a.holding.a.zom) {
+      // zombie: just hang on until they turn
+      inp.mx = 0; inp.mz = 0;
+    } else if (a.holding.kind === 'o' && a.holding.o.type === 'bomb') {
       if (tgt) {
         const q = pos(tgt), dd = d2(q), l = Math.max(0.1, dd);
         inp.mx = (q.x - p.x) / l; inp.mz = (q.z - p.z) / l;
@@ -184,7 +205,8 @@ export function botThink(sim, a, dt) {
         ai.nextAct = ai.clock + rr(0.8, 2.0) / (0.5 + aggro);
         const r = R();
         if (r > aggro + 0.15) { /* hesitated / whiffed */ if (R() < 0.5) press(ai, B.ACT, 0.05); }
-        else if (r < aggro * 0.55) press(ai, B.GRAB, 0.4);
+        else if (r < aggro * 0.55 || (a.zom && r < 0.85)) press(ai, B.GRAB, 0.4);
+        else if (sim.has(a, 'blower') && a.blowFuel > 0.8 && R() < 0.3) press(ai, B.BLOW, rr(0.5, 1.2));
         else if (sim.has(a, 'upper') && a.cd.upper <= 0 && R() < 0.35) press(ai, B.UPPER, 0.05);
         else if (sim.has(a, 'clap') && R() < 0.3) press(ai, B.CLAP, rr(0.2, 0.8));
         else press(ai, B.ACT, rr(0.05, 0.7) * L.charge);
@@ -195,12 +217,19 @@ export function botThink(sim, a, dt) {
         ai.nextAct = ai.clock + 1.5;
         if (sim.has(a, 'hook') && a.cd.hook <= 0 && (!sim.has(a, 'pockettnt') || R() < 0.5)) { inp.yaw = Math.atan2(q.x - p.x, q.z - p.z); a.yaw = inp.yaw; press(ai, B.HOOK, 0.05); }
         else press(ai, B.TNT, 0.05);
+      } else if (dd > 4 && dd < 15 && R() < 0.01 * aggro && sim.has(a, 'freeze') && a.cd.freeze <= 0) {
+        ai.nextAct = ai.clock + 1.2; inp.yaw = Math.atan2(q.x - p.x, q.z - p.z); a.yaw = inp.yaw; press(ai, B.FREEZE, 0.05);
+      } else if (dd > 2 && dd < 6.5 && R() < 0.008 * aggro && sim.has(a, 'blower') && a.blowFuel > 1) {
+        ai.nextAct = ai.clock + 2; press(ai, B.BLOW, rr(0.6, 1.5));
       } else if (dd < 4.5 && dd > 2 && a.grounded && R() < 0.02 * aggro && Math.hypot(a.ctrl.velocity.x, a.ctrl.velocity.z) > 6) {
         ai.nextAct = ai.clock + 1.2; press(ai, B.POUND, 0.05); // slide tackle
       }
       if (sim.has(a, 'pound') && !a.grounded && a.ctrl.velocity.y < 0 && dd < 2.5 && R() < 0.05) press(ai, B.POUND, 0.05);
     }
     if (ai.obj && !ai.obj.dead && !ai.obj.heldBy && d2(ai.obj.body.position) < 1.5 && R() < 0.1) press(ai, B.GRAB, 0.25);
+    if (sim.has(a, 'shield') && a.cd.shield <= 0 && R() < 0.06 * L.edge) {
+      for (const o of others) if (o.state === 'stand' && d2(pos(o)) < 3 && (o.chg || o.dashT > 0 || o.kickT > 0 || (inf && o.zom))) { press(ai, B.SHIELD, 0.05); break; }
+    }
     // ---- edge awareness (easy bots sometimes don't look)
     if (dist > 0.4 && a.grounded && R() < L.edge) {
       const feet = p.y - CTRL_FOOT;
@@ -208,22 +237,32 @@ export function botThink(sim, a, dt) {
       const high = groundAt(sim, p.x + inp.mx * 1.2, feet + 3.6, p.z + inp.mz * 1.2);
       if (high !== null && high > feet + 1.9 && high < feet + 3.4 && dist > 2 && R() < 0.05) { press(ai, B.JUMP, 0.1); press(ai, B.GRAB, 0.9, 0.12); }
       if (ahead === null || ahead < feet - 1.6) {
-        const gg = groundAt(sim, goal[0], feet + 3, goal[1]);
-        const jumpable = dist < 6.5 && gg !== null && gg > feet - 1.5;
+        // only jump a gap you can actually clear: find where the ground starts again along the way
+        let land = null;
+        for (let d = 2.6; d <= 6.6; d += 0.8) { const g = groundAt(sim, p.x + inp.mx * d, feet + 1.5, p.z + inp.mz * d); if (g !== null && g > feet - 1.5) { land = d; break; } }
+        const jumpable = land !== null && land <= (sim.has(a, 'djump') ? 6.6 : 5.0) && dist > land - 0.5;
         if (jumpable) { press(ai, B.JUMP, 0.12); if (sim.has(a, 'djump') && dist > 4) press(ai, B.JUMP, 0.1, 0.35); }
-        else { const cx = c[0] - p.x, cz = c[1] - p.z, l = Math.max(0.1, Math.hypot(cx, cz)); inp.mx = cx / l; inp.mz = cz / l; inp.yaw = Math.atan2(inp.mx, inp.mz); ai.mx = inp.mx; ai.mz = inp.mz; }
+        else { const [x, z] = detour(sim, a, inp.mx, inp.mz, c); inp.mx = x; inp.mz = z; inp.yaw = Math.atan2(inp.mx, inp.mz); ai.mx = inp.mx; ai.mz = inp.mz; ai.wander = null; }
       } else if (ahead > feet + 0.4 && ahead < feet + 2.4 && safeAhead(sim, a, inp.mx, inp.mz, 3)) press(ai, B.JUMP, 0.1);
     }
     const hs = Math.hypot(a.ctrl.velocity.x, a.ctrl.velocity.z);
     // momentum check: about to slide/run off an edge? steer back toward the middle
     if (hs > 2.2 && R() < L.edge && !safeAhead(sim, a, a.ctrl.velocity.x / hs, a.ctrl.velocity.z / hs, 1.0 + hs * 0.25)) {
-      const cx = c[0] - p.x, cz = c[1] - p.z, l = Math.max(0.1, Math.hypot(cx, cz)); inp.mx = cx / l; inp.mz = cz / l; ai.mx = inp.mx; ai.mz = inp.mz;
+      const [x, z] = detour(sim, a, a.ctrl.velocity.x / hs, a.ctrl.velocity.z / hs, c); inp.mx = x; inp.mz = z; ai.mx = inp.mx; ai.mz = inp.mz;
       ai.btn = ai.btn.filter(x => x.m !== B.JUMP);
+    }
+    // in the air and about to come down on nothing: pull back toward the ground we left
+    if (!a.grounded && hs > 1.5 && R() < L.edge && !safeAhead(sim, a, a.ctrl.velocity.x / hs, a.ctrl.velocity.z / hs, Math.min(3, hs * 0.3))) {
+      const [x, z] = detour(sim, a, a.ctrl.velocity.x / hs, a.ctrl.velocity.z / hs, c); inp.mx = x; inp.mz = z; ai.mx = x; ai.mz = z;
     }
     if (dist > 1 && hs < 0.6) ai.stuck += dt; else ai.stuck = 0;
     const safeJump = () => hs < 1 || safeAhead(sim, a, a.ctrl.velocity.x / hs, a.ctrl.velocity.z / hs, 2.5);
     if (ai.stuck > 0.6) { if (safeJump()) press(ai, B.JUMP, 0.1); ai.stuck = 0; ai.wander = null; }
     if (R() < (ai.persona === 'chaos' ? 0.01 : 0.002) && safeJump()) press(ai, B.JUMP, 0.1);
+  }
+  if (sim.has(a, 'jet') && !a.grounded && a.airT > 0.2 && a.jetFuel > 0.05 && R() < L.edge + 0.05 && groundAt(sim, p.x, p.y - CTRL_FOOT, p.z) === null) {
+    inp.b |= B.JET;
+    const cx = c[0] - p.x, cz = c[1] - p.z, l = Math.max(0.1, Math.hypot(cx, cz)); inp.mx = cx / l; inp.mz = cz / l; inp.yaw = Math.atan2(inp.mx, inp.mz);
   }
   for (const x of ai.btn) if (x.from <= ai.clock) inp.b |= x.m;
   // glider owners hold jump on long falls

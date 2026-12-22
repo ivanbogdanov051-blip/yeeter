@@ -76,10 +76,12 @@ function slabRing(B, r0, r1, rings, top, h, o, alt = o) {
     }
   }
 }
+// every battle map is built this much wider than its base scale (heights stay, so jumps still work)
+export const MAP_GROW = 1.3;
 // build a map with its horizontal scale applied to everything the sim reads
 export function buildMap(id, B, ctx) {
   const def = MAPS[id];
-  B.s = def.scale || 1;
+  B.s = (def.scale || 1) * (def.lobby ? 1 : MAP_GROW);
   const inst = def.build(B, ctx), s = B.s;
   const sc = (p) => [p[0] * s, p[1], p[2] * s, ...p.slice(3)];
   inst.spawns = inst.spawns.map(sc);
