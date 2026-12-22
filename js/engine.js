@@ -54,6 +54,7 @@ export class Engine {
   constructor(canvas, qname) {
     this.qname = qname; this.q = QUALITY[qname];
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: this.q.aa, powerPreference: 'high-performance' });
+    this.prScale = 1; this.perf = { last: 0, acc: 0, n: 0, slow: 0 };
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, this.q.pr));
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
@@ -128,12 +129,32 @@ export class Engine {
     this.sky.position.copy(this.camera.position);
   }
   resize() {
-    const w = innerWidth, h = innerHeight;
+    const w = innerWidth, h = innerHeight, pr = Math.max(0.5, Math.min(devicePixelRatio, this.q.pr) * this.prScale);
+    this.renderer.setPixelRatio(pr);
     this.renderer.setSize(w, h, false);
+    this.composer?.setPixelRatio?.(pr);
     this.composer?.setSize(w, h);
-    this.composer?.setPixelRatio?.(Math.min(devicePixelRatio, this.q.pr));
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.pointScale = this.renderer.getDrawingBufferSize(new THREE.Vector2()).y / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2));
   }
-  render() { this.skyU.time.value = performance.now() / 1000; if (this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera); }
+  render() {
+    const now = performance.now(); this.skyU.time.value = now / 1000;
+    this.adapt(now);
+    if (this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera);
+  }
+  // keep the frame rate up: if frames run slow, draw at a lower resolution; if even that isn't enough, drop the
+  // bloom glow. When there's room again the resolution creeps back up.
+  adapt(now) {
+    const pf = this.perf, dt = (now - pf.last) / 1000; pf.last = now;
+    if (!(dt > 0) || dt > 0.25) return; // first frame, or the tab was hidden
+    pf.acc += dt; pf.n++;
+    if (pf.acc < 1.5) return;
+    const avg = pf.acc / pf.n; pf.acc = 0; pf.n = 0;
+    let s = this.prScale;
+    if (avg > 1 / 48) {
+      if (s > 0.55) s = Math.max(0.55, s - (avg > 1 / 30 ? 0.15 : 0.08));
+      else if (this.composer && ++pf.slow >= 2) { this.composer = null; this.bloom = null; } // still slow at the lowest resolution
+    } else if (avg < 1 / 58 && s < 1) { s = Math.min(1, s + 0.05); pf.slow = 0; }
+    if (s !== this.prScale) { this.prScale = s; this.resize(); }
+  }
 }

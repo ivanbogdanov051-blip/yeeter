@@ -2148,3 +2148,30 @@ export const MAPS = {
 };
 
 export const VOTE_MAPS = Object.keys(MAPS).filter(k => !MAPS[k].lobby);
+
+// team modes: two bases far apart (picked from the map's spawn, hill and checkpoint spots, which the crumbling floor
+// always keeps) and the flag's spot between them. Map-local coordinates: moving maps put them through inst.xform.
+// The host and every client run this on the same map, so they agree without sending it.
+export function teamBases(inst) {
+  const xyz = (p) => [p[0], p[1], p[2]];
+  // bases come from where the fighting is (spawns and hills); race checkpoints can sit far out, so they only
+  // count as spots for the flag
+  const core = [...inst.spawns, ...(inst.hills || [])].map(xyz), all = [...core, ...(inst.cps || []).map(xyz)];
+  const hd = (a, b) => Math.hypot(a[0] - b[0], a[2] - b[2]);
+  // fair first: the flag the same distance from both bases, then bases a good run apart and at about the same height
+  // ...and on the main floor (where people spawn), not on top of a pillar
+  const fy = inst.spawns.map(s => s[1]).sort((a, b) => a - b)[Math.floor(inst.spawns.length / 2)] ?? 0;
+  let best = null, bs = 1e9;
+  for (let i = 0; i < core.length; i++) for (let j = i + 1; j < core.length; j++) {
+    const A = core[i], Bp = core[j], d = hd(A, Bp); if (d < 12) continue;
+    const mid = [(A[0] + Bp[0]) / 2, 0, (A[2] + Bp[2]) / 2];
+    for (const F of all) {
+      const fa = hd(F, A), fb = hd(F, Bp); if (Math.min(fa, fb) < 6) continue;
+      const s = Math.abs(fa - fb) * 3 + hd(F, mid) * 0.4 + Math.max(0, Math.abs(d - 42) - 6) * 0.6 + Math.abs(A[1] - Bp[1]) * 2 + (Math.abs(A[1] - fy) + Math.abs(Bp[1] - fy)) * 3;
+      if (s < bs) { bs = s; best = { bases: [A, Bp], flag: F }; }
+    }
+  }
+  if (!best) { const A = core[0], Bp = core[Math.floor(core.length / 2)] || A; best = { bases: [A, Bp], flag: xyz(inst.hills?.[0] || A) }; }
+  best.r = 2.8;
+  return best;
+}

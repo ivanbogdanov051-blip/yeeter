@@ -1,13 +1,13 @@
 // Client view: receives snapshots/events (from network or local host), interpolates and renders everything.
 import * as THREE from 'three';
 import { CharacterView, NP } from './character.js';
-import { MAPS, buildMap } from './maps.js';
+import { MAPS, buildMap, teamBases } from './maps.js';
 import { Builder, makeTex } from './builder.js';
 import { FX } from './fx.js';
 import { makeWeapon, freeWeapon, WEAPON_FLIGHT } from './weapons.js';
 import { steerVec } from './forge.js';
 const TRAP_GEO = new THREE.CylinderGeometry(0.42, 0.5, 0.12, 14), TRAP_CAP = new THREE.SphereGeometry(0.12, 10, 8);
-import { F, OBJ_BY_ID, OBJ, MOVES, mulberry } from './config.js';
+import { F, OBJ_BY_ID, OBJ, MOVES, TEAM_COLORS, SNAP_EVERY, mulberry } from './config.js';
 
 const tq = new THREE.Quaternion(), tq2 = new THREE.Quaternion(), tv = new THREE.Vector3(), tv2 = new THREE.Vector3();
 const UPV = new THREE.Vector3(0, 1, 0), tv3 = new THREE.Vector3(), tv4 = new THREE.Vector3();
@@ -57,6 +57,32 @@ function stripeTex() {
   OG.stripe = new THREE.CanvasTexture(c); OG.stripe.colorSpace = THREE.SRGBColorSpace; return OG.stripe;
 }
 function M(color, o = {}) { return new THREE.MeshStandardMaterial({ color, roughness: o.r ?? 0.6, metalness: o.m ?? 0, emissive: o.e || 0x000000, emissiveIntensity: o.ei ?? 1, map: o.map || null }); }
+// ---- attack visuals that need real shapes, not just particles: sword slashes and beams
+// a slash: a flat crescent in front of you. 'a' runs along the arc (0 tail → 1 leading edge), 'b' across it (inner → outer)
+const SLASH_GEO = (() => {
+  const n = 28, pos = [], A = [], Bv = [], idx = [];
+  for (let i = 0; i <= n; i++) {
+    const u = i / n, th = -1.25 + u * 2.5;
+    for (const r of [0.3, 1]) { pos.push(Math.sin(th) * r, 0, Math.cos(th) * r); A.push(u); Bv.push(r === 1 ? 1 : 0); }
+    if (i < n) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+  }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('a', new THREE.Float32BufferAttribute(A, 1)); g.setAttribute('b', new THREE.Float32BufferAttribute(Bv, 1));
+  g.setIndex(idx); return g;
+})();
+const SLASH_VS = 'attribute float a; attribute float b; varying float vA; varying float vB; void main() { vA = a; vB = b; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }';
+const SLASH_FS = `uniform vec3 uC; uniform float uP; uniform float uOp; varying float vA; varying float vB;
+void main() {
+  float lead = smoothstep(uP - 0.9, uP, vA) * (1.0 - smoothstep(uP, uP + 0.03, vA));
+  float edge = smoothstep(0.0, 0.7, vB);
+  vec3 c = mix(uC, vec3(1.0), pow(vB, 6.0) * 0.7 + lead * lead * lead * 0.3);
+  gl_FragColor = vec4(c * (0.85 + lead * 0.5), min(0.92, lead * edge * uOp));
+}`;
+// a beam: an open tube along +z (0..1); bright where you look straight at it, soft at its edges
+const BEAM_GEO = new THREE.CylinderGeometry(1, 1, 1, 14, 1, true).rotateX(Math.PI / 2).translate(0, 0, 0.5);
+const BEAM_VS = 'varying vec3 vN; varying vec3 vV; void main() { vec4 mv = modelViewMatrix * vec4(position, 1.0); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }';
+const BEAM_FS = 'uniform vec3 uC; uniform float uOp; uniform float uPow; varying vec3 vN; varying vec3 vV; void main() { float f = pow(abs(dot(normalize(vN), normalize(vV))), uPow); gl_FragColor = vec4(uC, min(1.0, f * uOp)); }';
+const vfxMat = (vs, fs, u, add = true) => new THREE.ShaderMaterial({ vertexShader: vs, fragmentShader: fs, uniforms: u, transparent: true, depthWrite: false, blending: add ? THREE.AdditiveBlending : THREE.NormalBlending, side: THREE.DoubleSide });
 function mk(geo, mat, x = 0, y = 0, z = 0, parent) { const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = true; if (parent) parent.add(m); return m; }
 function makeObjMesh(type) {
   const g = new THREE.Group();
@@ -76,6 +102,15 @@ function makeObjMesh(type) {
     case 'cannonball': mk(new THREE.SphereGeometry(0.3, 14, 10), M('#222', { m: 0.6, r: 0.4 }), 0, 0, 0, g); break;
     case 'rubble': { const t = makeTex('rock'); const m = mk(new THREE.DodecahedronGeometry(0.34, 0), new THREE.MeshStandardMaterial({ color: '#8d8277', map: t, roughness: 0.95, flatShading: true }), 0, 0, 0, g); m.scale.set(1, 0.75, 0.9); break; }
     case 'toast': { mk(new THREE.BoxGeometry(0.85, 0.85, 0.2), M('#c98a45', { r: 0.9 }), 0, 0, 0, g); mk(new THREE.BoxGeometry(0.72, 0.72, 0.21), M('#f2d49b', { r: 0.95 }), 0, -0.03, 0, g); break; }
+    case 'flag': {
+      // pole, gold tip, cloth (coloured by whoever holds it) and a tall faint beam so you can find it across the map
+      mk(new THREE.CylinderGeometry(0.045, 0.045, 1.5, 8), M('#d9d9d9', { m: 0.6, r: 0.3 }), 0, 0, 0, g);
+      mk(new THREE.SphereGeometry(0.08, 10, 8), M('#ffd32a', { m: 0.8, r: 0.25, e: '#7a5a00' }), 0, 0.78, 0, g);
+      const cloth = mk(new THREE.BoxGeometry(0.03, 0.42, 0.62), M('#ffffff', { r: 0.8, e: '#ffffff', ei: 0.15 }), 0, 0.5, 0.33, g);
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.25, 26, 10, 1, true), new THREE.MeshBasicMaterial({ color: '#ffd32a', transparent: true, opacity: 0.16, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide }));
+      beam.position.y = 13.5; g.add(beam);
+      g.userData.cloth = cloth; g.userData.beam = beam; break;
+    }
     case 'duck': { mk(new THREE.BoxGeometry(0.5, 0.38, 0.6), M('#ffd700', { r: 0.3 }), 0, -0.08, 0, g); mk(new THREE.BoxGeometry(0.3, 0.3, 0.3), M('#ffd700', { r: 0.3 }), 0, 0.22, 0.17, g); mk(new THREE.BoxGeometry(0.16, 0.06, 0.14), M('#ff8c1a'), 0, 0.18, 0.38, g); for (const s of [-1, 1]) mk(new THREE.BoxGeometry(0.04, 0.06, 0.02), M('#111'), 0.08 * s, 0.27, 0.33, g); break; }
     default: mk(new THREE.BoxGeometry(0.5, 0.5, 0.5), M(d?.color || '#888'), 0, 0, 0, g);
   }
@@ -94,7 +129,7 @@ export class Client {
     this.engine = engine; this.scene = engine.scene; this.camera = engine.camera;
     this.fx = new FX(this.scene, engine.q);
     this.views = new Map(); this.objViews = new Map();
-    this.snaps = []; this.fxq = []; this.off = null; this.delay = app.remote ? 0.11 : 0.025;
+    this.snaps = []; this.fxq = []; this.off = null; this.delay = app.remote ? 0.11 : 0.025; this.delayTo = this.delay; this.jit = 0.03;
     this.myId = -1; this.fcdEnd = [0, 0, 0, 0, 0]; this.players = new Map(); this.lobby = null; this.hud = null;
     this.camT = new THREE.Vector3(0, 2, 0); this.shake = 0; this.spectate = null;
     this.fpB = 0; this.fpPos = new THREE.Vector3(); this.bobPh = 0; this.landDip = 0; this.fpGround = true; this.fpVy = 0; this.camDist = 6; this.canGrab = false;
@@ -122,7 +157,7 @@ export class Client {
       case 'round': this.loadMap(m.map, m.mode, m.lobby); ui.round(m); break;
       case 'fx': for (const e of m.e) this.fxq.push([m.k, e]); break;
       case 'hud': this.hud = m; if (m.brk) for (const i of m.brk) this.breakVis(i, this.hudSeen); this.hudSeen = true; ui.hudData(m, this); break;
-      case 'results': ui.results(m, this.myId); { const me = m.rows.find(r => r.id === this.myId); this.app.sfx.play(me && me.place === 1 ? 'win' : 'lose'); if (m.rows[0]) { const v = this.views.get(m.rows[0].id); if (v) { const p = v.meshes[1].position; this.fx.confetti(p.x, p.y + 1, p.z, 140); } } } break;
+      case 'results': ui.results(m, this.myId); { const me = m.rows.find(r => r.id === this.myId); this.app.sfx.play(me && (m.team != null ? me.team === m.team : me.place === 1) ? 'win' : 'lose'); if (m.rows[0]) { const v = this.views.get(m.rows[0].id); if (v) { const p = v.meshes[1].position; this.fx.confetti(p.x, p.y + 1, p.z, 140); } } } break;
       case 'full': if (this.app.onFull) this.app.onFull(); else { ui.toast('That room is full (8 players).'); this.app.leave?.(); } break;
     }
   }
@@ -132,6 +167,13 @@ export class Client {
     if (last && s.tick < last.tick) { this.snaps.length = 0; this.off = null; }
     const now = performance.now() / 1000, sample = now - s.tick / 60;
     if (this.off === null || sample < this.off) this.off = sample; else this.off += (sample - this.off) * 0.02;
+    // online, measure how unevenly snapshots arrive and only buffer as much as that needs: a steady connection
+    // plays closer to live (less input lag), a jittery one buffers more so movement stays smooth
+    if (this.app.remote && this.off !== null) {
+      const late = sample - this.off;
+      this.jit = late > this.jit ? this.jit + (late - this.jit) * 0.3 : this.jit + (late - this.jit) * 0.01;
+      this.delayTo = Math.min(0.25, Math.max(0.065, SNAP_EVERY / 60 + 0.025 + this.jit * 1.3));
+    }
     this.snaps.push(s);
     if (this.snaps.length > 90) this.snaps.shift();
   }
@@ -144,16 +186,24 @@ export class Client {
     this.markers = [];
     this.fx.clear(); this.fxq.length = 0; this.snaps.length = 0; this.off = null;
     this.mapId = mapId; this.mode = mode; this.isLobby = lobby;
-    this.crumbling.clear(); this.falling.length = 0; this.hudSeen = false; this.zones = []; this.clearGhosts();
+    this.crumbling.clear(); this.falling.length = 0; this.hudSeen = false; this.zones = []; this.clearGhosts(); this.clearVfx();
     this.def = MAPS[mapId];
     this.B = new Builder(null, this.scene, this.engine.q.low);
     this.inst = buildMap(mapId, this.B, { mode, rng: mulberry(1) });
+    this.floorShadows();
     this.engine.applyTheme(this.def.theme);
     this.hud = null; this.spectate = null;
     const xf = (p) => this.inst.xform ? this.inst.xform(p) : p;
     if (mode === 'koth') {
       const mesh = new THREE.Mesh(new THREE.CylinderGeometry(1, 1, 3, 40, 1, true), new THREE.MeshBasicMaterial({ color: '#ffd32a', transparent: true, opacity: 0.25, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
       this.scene.add(mesh); this.markers.push({ mesh, kind: 'hill', xf });
+    }
+    if (mode === 'flag') {
+      const tb = teamBases(this.inst);
+      tb.bases.forEach((b, t) => {
+        const mesh = new THREE.Mesh(new THREE.CylinderGeometry(tb.r, tb.r, 2.4, 40, 1, true), new THREE.MeshBasicMaterial({ color: TEAM_COLORS[t], transparent: true, opacity: 0.3, side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending }));
+        this.scene.add(mesh); this.markers.push({ mesh, kind: 'base', b, t, xf });
+      });
     }
     if (mode === 'race') {
       this.inst.cps.forEach((c, i) => {
@@ -189,6 +239,44 @@ export class Client {
     h.g.visible = true; h.until = Math.max(h.until, this.t + dur);
   }
   // projectiles fly and steer the same way the host does (toward the target's chest), orbits circle their owner
+  // a glowing crescent sweeping across in front of someone: the swing of a sword (or a claw, an axe...)
+  // (the coloured one is drawn solid so it keeps its colour on a bright map; the bright edge on top glows)
+  slash(x, y, z, yaw, r, col, sd = 1, tilt = 0, life = 0.34, glow = false) {
+    const m = new THREE.Mesh(SLASH_GEO, vfxMat(SLASH_VS, SLASH_FS, { uC: { value: new THREE.Color(col) }, uP: { value: 0 }, uOp: { value: glow ? 0.8 : 1.15 } }, glow));
+    m.rotation.order = 'YXZ'; m.rotation.set(0, yaw, tilt); m.position.set(x, y, z); m.scale.set(r * sd, r, r); m.frustumCulled = false; m.renderOrder = 5;
+    this.addVfx({ kind: 'slash', m, t: 0, life, add: glow });
+  }
+  // a beam from (x,y,z) to (x2,y2,z2): a white-hot core inside a thicker glow in the attack's colour, flaring then thinning out
+  beam(x, y, z, x2, y2, z2, w, col, life = 0.5) {
+    const g = new THREE.Group(), L = Math.max(0.1, Math.hypot(x2 - x, y2 - y, z2 - z));
+    const glow = new THREE.Mesh(BEAM_GEO, vfxMat(BEAM_VS, BEAM_FS, { uC: { value: new THREE.Color(col) }, uOp: { value: 1.3 }, uPow: { value: 1.3 } }));
+    const core = new THREE.Mesh(BEAM_GEO, vfxMat(BEAM_VS, BEAM_FS, { uC: { value: new THREE.Color('#ffffff').lerp(new THREE.Color(col), 0.15) }, uOp: { value: 1.4 }, uPow: { value: 0.8 } }));
+    for (const m of [glow, core]) { m.frustumCulled = false; m.renderOrder = 5; g.add(m); }
+    g.position.set(x, y, z); g.lookAt(x2, y2, z2);
+    this.addVfx({ kind: 'beam', m: g, glow, core, t: 0, life, w, L });
+  }
+  addVfx(v) {
+    if (!this.vfx) this.vfx = [];
+    if (this.vfx.length >= 24) this.dropVfx(this.vfx.shift());
+    this.scene.add(v.m); this.vfx.push(v);
+    if (v.kind === 'beam') this.animVfx(0); // so it shows this very frame
+  }
+  dropVfx(v) { this.scene.remove(v.m); v.m.traverse(o => o.material?.dispose()); }
+  clearVfx() { if (this.vfx) { for (const v of this.vfx) this.dropVfx(v); this.vfx.length = 0; } }
+  animVfx(dt) {
+    for (let i = this.vfx.length - 1; i >= 0; i--) {
+      const v = this.vfx[i]; v.t += dt; const u = v.t / v.life;
+      if (u >= 1) { this.dropVfx(v); this.vfx.splice(i, 1); continue; }
+      if (v.kind === 'slash') {
+        const s = Math.min(1, u / 0.5), U = v.m.material.uniforms;
+        U.uP.value = 1.25 * (1 - (1 - s) * (1 - s)); U.uOp.value = (v.add ? 0.8 : 1.15) * (u < 0.5 ? 1 : 1 - (u - 0.5) / 0.5);
+      } else {
+        const flare = u < 0.12 ? 0.6 + u / 0.12 * 0.6 : 1.2 * (1 - (u - 0.12) / 0.88) + 0.05, wob = 1 + Math.sin(v.t * 70) * 0.08;
+        v.glow.scale.set(v.w * flare * wob, v.w * flare * wob, v.L); v.core.scale.set(v.w * 0.32 * flare, v.w * 0.32 * flare, v.L);
+        v.glow.material.uniforms.uOp.value = Math.min(1.3, 2 * (1 - u)); v.core.material.uniforms.uOp.value = 1.6 * (1 - u * u);
+      }
+    }
+  }
   animForge(dt) {
     // a passive weapon attack: you always carry the weapon
     for (const [id, p] of this.players) { const pw = p.forges?.find(x => x?.passive && x.weapon); if (pw && this.cur?.get(id) && !(this.cur.get(id).flags & F.DEAD)) this.holdWeapon(id, pw.weapon, pw.color, 0.3); }
@@ -267,6 +355,23 @@ export class Client {
     return v;
   }
   me() { return this.cur && this.cur.get(this.myId); }
+  // a hit with weight: whoever took it flashes white, and a big one close to you freezes the action for a split second
+  impact(x, y, z, m) {
+    let best = null, bd = 1.6;
+    if (this.cur) for (const [id, s] of this.cur) { const d = Math.hypot(s.P[3] - x, s.P[4] - y, s.P[5] - z); if (d < bd) { bd = d; best = id; } }
+    const v = best != null && this.views.get(best); if (v) v.hitT = 0.11;
+    const now = performance.now() / 1000;
+    if (m > 1.2 && this.near(x, y, z, 14) && now > (this.hsNext || 0)) { this.hs = Math.min(0.09, 0.035 + m * 0.02); this.hsNext = now + 0.3; }
+  }
+  // floor slabs are most of the map's pieces, and a slab with nothing under it casts its shadow into thin air.
+  // Only slabs over another floor keep their shadow (a falling slab gets one back), which cuts the shadow pass a lot.
+  floorShadows() {
+    const fl = this.B.brk.filter(e => e.floor && e.he);
+    for (const e of fl) {
+      const under = fl.some(o => o !== e && o.y + o.he[1] < e.y - e.he[1] - 0.5 && Math.abs(o.x - e.x) < o.he[0] + e.he[0] && Math.abs(o.z - e.z) < o.he[2] + e.he[2]);
+      if (!under) for (const m of e.meshes) m.castShadow = false;
+    }
+  }
   breakVis(i, drop = false) {
     const e = this.B?.brk[i]; if (!e || e.dead) return false;
     e.dead = true; this.crumbling.delete(e);
@@ -274,7 +379,7 @@ export class Client {
       const k = this.B.solids.indexOf(m); if (k >= 0) this.B.solids.splice(k, 1);
       if (m.userData.p0) m.position.copy(m.userData.p0);
       // floor slabs tumble down out of sight instead of vanishing
-      if (drop && e.floor) this.falling.push({ m, t: 0, vy: 0, sx: (Math.random() - 0.5) * 1.2, sz: (Math.random() - 0.5) * 1.2 });
+      if (drop && e.floor) { m.castShadow = !this.engine.q.low; this.falling.push({ m, t: 0, vy: 0, sx: (Math.random() - 0.5) * 1.2, sz: (Math.random() - 0.5) * 1.2 }); }
       else m.visible = false;
     }
     return true;
@@ -308,7 +413,10 @@ export class Client {
     const app = this.app, input = app.input;
     if (!this.snaps.length || !this.inst) { this.engine.render(); return; }
     const now = performance.now() / 1000;
-    const rtick = (now - this.off - this.delay) * 60;
+    this.delay += (this.delayTo - this.delay) * Math.min(1, dt * 0.8); // ease, so the playback never visibly jumps
+    // hit-stop: the picture nearly stops for a moment on a big hit, then catches back up a little faster than real time
+    if (this.hs > 0) { this.hs -= dt; this.hsOff = (this.hsOff || 0) + dt * 0.85; } else if (this.hsOff > 0) this.hsOff = Math.max(0, this.hsOff - dt * 0.6);
+    const rtick = (now - this.off - this.delay - (this.hsOff || 0)) * 60;
     let a = this.snaps[0], b = a;
     for (let i = 0; i < this.snaps.length; i++) {
       if (this.snaps[i].tick <= rtick) { a = this.snaps[i]; b = this.snaps[i + 1] || a; } else break;
@@ -328,7 +436,7 @@ export class Client {
       const pa = a.pmap.get(id) || pb;
       const v = this.getView(id); if (!v) continue;
       seen.add(id);
-      const P = new Float32Array(NP * 3), Q = new Float32Array(NP * 4);
+      const P = v._P || (v._P = new Float32Array(NP * 3)), Q = v._Q || (v._Q = new Float32Array(NP * 4)); // reused: no garbage every frame
       for (let i = 0; i < NP * 3; i++) P[i] = pa.P[i] + (pb.P[i] - pa.P[i]) * al;
       for (let i = 0; i < NP; i++) { tq.fromArray(pa.Q, i * 4); tq2.fromArray(pb.Q, i * 4); tq.slerp(tq2, al); tq.toArray(Q, i * 4); }
       const st = { id, flags: pb.flags, chg: pb.chg, ex: pb.ex, ex2: pb.ex2, P, Q };
@@ -345,6 +453,7 @@ export class Client {
     for (const [id, v] of this.views) if (!seen.has(id)) { v.setVisible(false); if (v.bubble) v.bubble.visible = false; }
     if (this.ghosts.length) this.animGhosts(dt);
     this.animForge(dt);
+    if (this.vfx?.length) this.animVfx(dt);
     // objects
     for (const [id, ob] of b.objs) {
       const oa = a.objs.get(id) || ob;
@@ -354,6 +463,12 @@ export class Client {
       tq.fromArray(oa.q); tq2.fromArray(ob.q); g.quaternion.copy(tq.slerp(tq2, al));
       const u = g.userData;
       if (u.spin) g.rotateY(this.t * 3);
+      if (u.cloth) {
+        const ft = this.hud?.ft ?? -1, held = (this.hud?.fl ?? -1) >= 0;
+        u.cloth.material.color.set(ft >= 0 ? TEAM_COLORS[ft] : '#ffffff'); u.cloth.material.emissive.set(ft >= 0 ? TEAM_COLORS[ft] : '#ffffff');
+        u.cloth.rotation.y = Math.sin(this.t * 7) * 0.25; u.cloth.scale.z = 1 + Math.sin(this.t * 11) * 0.06;
+        u.beam.visible = !held; u.beam.quaternion.copy(g.quaternion).invert(); u.beam.position.set(0, 13.5, 0).applyQuaternion(u.beam.quaternion); // the beam stays upright
+      }
       if (u.trail) { this.fx.fire(g.position.x, g.position.y, g.position.z, u.type === 'meteor' ? 1.6 : 1); this.fx.trail(g.position.x, g.position.y, g.position.z, '#444', 1.2, 0.8); }
       if (u.fuse && (ob.armed || u.type === 'bomb')) {
         tv.set(0, 0.6, 0).applyQuaternion(g.quaternion).add(g.position);
@@ -458,7 +573,12 @@ export class Client {
   extraFx(v, st, dt, hs, ground, mine) {
     const f = st.flags, P = st.P, ex = st.ex, ex2 = st.ex2 || 0, fx = this.fx, t = this.t, rag = !!(f & F.RAG);
     // body tint: frozen beats zombie
-    v.setTint(ex & 64 ? '#bfeaff' : ex2 & 2 ? '#78b84a' : null, ex & 64 ? 0.75 : 0.55);
+    // body tint: frozen beats zombie beats team colour
+    const team = ex2 & 16 ? 0 : ex2 & 32 ? 1 : -1;
+    if (v.hitT > 0) { v.hitT -= dt; v.setTint('#ffffff', 0.7); }
+    else v.setTint(ex & 64 ? '#bfeaff' : ex2 & 2 ? '#78b84a' : team >= 0 ? TEAM_COLORS[team] : null, ex & 64 ? 0.75 : team >= 0 && !(ex2 & 2) ? 0.42 : 0.55);
+    // carrying the flag: a trail of sparks in your team's colour
+    if (ex2 & 64 && Math.random() < 0.5) fx.sparks(P[3], P[4] + 0.4, P[5], 1, team >= 0 ? TEAM_COLORS[team] : '#ffd32a', 1.2, 0.6, 0.18, 1);
     // bubble shield
     if (ex & 16) {
       if (!v.bubble) {
@@ -514,7 +634,13 @@ export class Client {
   updateMarkers() {
     const h = this.hud;
     for (const m of this.markers) {
-      if (m.kind === 'hill') {
+      if (m.kind === 'base') {
+        const p = m.xf(m.b); m.mesh.position.set(p[0], p[1] + 1.2, p[2]);
+        // your own base pulses brighter while you carry the flag
+        const mine = h?.tm?.[this.myId] === m.t, carrying = h?.fl === this.myId;
+        m.mesh.material.opacity = (mine && carrying ? 0.42 : 0.22) + Math.sin(this.t * (carrying && mine ? 9 : 3)) * 0.07;
+        if (Math.random() < 0.35) { const a = Math.random() * 6.28, r = m.mesh.geometry.parameters.radiusTop; this.fx.sparks(p[0] + Math.cos(a) * r, p[1] + 0.1, p[2] + Math.sin(a) * r, 1, TEAM_COLORS[m.t], 0.5, 1, 0.2, 3); }
+      } else if (m.kind === 'hill') {
         const hh = this.inst.hills[h?.hill ?? 0]; const p = m.xf(hh);
         m.mesh.position.set(p[0], p[1] + 1.5, p[2]); m.mesh.scale.set(hh[3], 1, hh[3]);
         m.mesh.material.opacity = 0.18 + Math.sin(this.t * 4) * 0.07;
@@ -657,6 +783,7 @@ export class Client {
     switch (k) {
       case 'jump': fx.dust(e[1], e[2], e[3], 4, 0.7); sfx.play('jump', P(1), 0.7); break;
       case 'djump': fx.ring(e[1], e[2], e[3], 1.2, '#ffffff', 0.35); fx.sparks(e[1], e[2], e[3], 8, '#bff', 3, 0.4, 0.15); sfx.play('djump', P(1)); break;
+      case 'roll': fx.dust(e[1], e[2], e[3], 8, 1.2); sfx.play('land', P(1)); break;
       case 'land': fx.dust(e[1], e[2], e[3], 10, 1.6); fx.ring(e[1], e[2] + 0.05, e[3], 2, '#e8dcc0', 0.4, 0.5); sfx.play('land', P(1)); break;
       case 'grab': fx.sparks(e[1], e[2], e[3], 6, '#ffffff', 3, 0.25, 0.15); sfx.play('grab', P(1)); break;
       case 'throw': {
@@ -677,6 +804,7 @@ export class Client {
       }
       case 'hit': {
         const m = e[4];
+        this.impact(e[1], e[2], e[3], m);
         fx.sparks(e[1], e[2], e[3], 8 + m * 8, '#ffe866', 4 + m * 3, 0.4, 0.2, -8);
         fx.ring(e[1], e[2], e[3], 0.8 + m * 0.6, '#ffffff', 0.25);
         sfx.play('hit', P(1), Math.min(1.2, 0.5 + m * 0.3));
@@ -733,6 +861,11 @@ export class Client {
       case 'boing': sfx.play('boing', P(1)); this.text('BOING!', e[1], e[2] + 0.8, e[3]); break;
       case 'coin': fx.sparks(e[1], e[2], e[3], 10, '#ffd700', 3, 0.5, 0.2, 0); sfx.play('coin', P(1), e[4] === this.myId ? 1 : 0.4); break;
       case 'spill': fx.sparks(e[1], e[2], e[3], 20, '#ffd700', 5, 0.6, 0.2, -6); this.text(`-${e[4]} 🪙`, e[1], e[2] + 1, e[3], 'gold'); break;
+      case 'flagspawn': fx.ring(e[1], e[2] - 1, e[3], 3, '#ffd32a', 0.6); fx.sparks(e[1], e[2], e[3], 20, '#ffd32a', 4, 0.6, 0.18, 0); sfx.play('pop', P(1)); break;
+      case 'flagtake': sfx.play('ding', P(1)); fx.sparks(e[1], e[2], e[3], 14, TEAM_COLORS[e[4]], 3, 0.5, 0.16, 0);
+        if (e[5] === this.myId) ui.pop('🚩 YOU HAVE THE FLAG! RUN IT HOME!', 'gold'); else this.text('FLAG!', e[1], e[2] + 1, e[3], 'hot'); break;
+      case 'capture': fx.confetti(e[1], e[2] + 1.5, e[3], 120); fx.ring(e[1], e[2] + 0.1, e[3], 4, TEAM_COLORS[e[4]], 0.8); fx.sparks(e[1], e[2] + 1, e[3], 40, TEAM_COLORS[e[4]], 6, 0.8, 0.2, 2);
+        sfx.play(this.hud?.tm?.[this.myId] === e[4] ? 'win' : 'lose'); break;
       case 'cp': if (e[4] === this.myId) { sfx.play('ding'); ui.pop('✅ Checkpoint!'); fx.ring(e[1], e[2] + 0.2, e[3], 3, '#2ed573', 0.5); } break;
       case 'lap': if (e[4] === this.myId) { sfx.play('ding'); ui.pop('🏁 FINAL LAP!', 'gold'); } break;
       case 'finish': fx.confetti(e[1], e[2], e[3], 80); if (e[4] === this.myId) { sfx.play('win'); ui.big(`FINISHED #${e[5]}!`, '', 'good'); } break;
@@ -794,10 +927,25 @@ export class Client {
         break;
       }
       case 'forge': {
-        const [, shape, who, x, y, z, x2, y2, z2, r, col, elem] = e, c = new THREE.Color(col), el0 = String(elem).split(',')[0];
+        const [, shape, who, x, y, z, x2, y2, z2, r, col, elem, anim, wpn, sd] = e, c = new THREE.Color(col), el0 = String(elem).split(',')[0];
+        if (shape === 'cone' && (anim === 'swing' || wpn)) {
+          // a sword swing reads as a slash, not a shove: two crescents (the colour and a bright edge) sweeping across, sparks off the edge
+          const yaw = Math.atan2(x2 - x, z2 - z), R = Math.min(4.2, Math.max(1.8, r * 0.62)), s = sd < 0 ? -1 : 1, tilt = s * (0.7 + Math.random() * 0.3);
+          this.slash(x, y + 0.05, z, yaw, R, col, s, tilt);
+          this.slash(x, y + 0.08, z, yaw, R * 0.86, new THREE.Color(col).lerp(new THREE.Color('#ffffff'), 0.45), s, tilt, 0.26, true);
+          for (let i = 0; i < 10; i++) { const th = (i / 9 - 0.5) * 2.2 * s, ax = Math.sin(yaw + th), az = Math.cos(yaw + th); fx.norm.add(x + ax * R, y, z + az * R, ax * 3 + Math.cos(yaw + th) * s * 4, 1 + Math.random() * 2, az * 3 - Math.sin(yaw + th) * s * 4, 0.3, 0.12, 0.6, c, 0, 6, 0.6); }
+          sfx.play('whistle', [x, y, z], 1.6);
+        }
         if (shape === 'ring') { fx.ring(x, y, z, r, col, 0.5); fx.ring(x, y + 0.5, z, r * 0.7, '#ffffff', 0.35); fx.sparks(x, y + 0.4, z, 36, col, r * 1.6, 0.5, 0.2, 0); fx.dust(x, y, z, 14, r * 0.4); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28; this.forgeFlavor(x + Math.cos(a) * r * 0.7, y + 0.3, z + Math.sin(a) * r * 0.7, elem, col); } sfx.play('clap', [x, y, z]); }
-        else if (shape === 'cone') { const dx = (x2 - x) / r, dz = (z2 - z) / r; for (let i = 0; i < 46; i++) { const a = (Math.random() - 0.5) * 1.1, cs = Math.cos(a), sn = Math.sin(a), sp = r * (1.5 + Math.random() * 1.5); fx.norm.add(x + dx * 0.5, y, z + dz * 0.5, (dx * cs - dz * sn) * sp, (Math.random() - 0.4) * 2, (dz * cs + dx * sn) * sp, 0.4, 0.3, 0.8, c, 0, 2, 0.7); } this.forgeFlavor(x2, y2, z2, elem, col, 1.5); sfx.play('push', [x, y, z], 1.2); }
-        else if (shape === 'beam') { const n = 30; for (let i = 0; i <= n; i++) { const tt = i / n; fx.trail(x + (x2 - x) * tt, y + (y2 - y) * tt, z + (z2 - z) * tt, col, 0.5, 0.35); fx.trail(x + (x2 - x) * tt, y + (y2 - y) * tt, z + (z2 - z) * tt, '#ffffff', 0.22, 0.25); } fx.flashAt(x2, y2, z2, 4); this.forgeFlavor(x2, y2, z2, elem, col, 1.5); sfx.play('dash', [x, y, z], 1); sfx.play('crack', [x2, y2, z2], 0.6); }
+        else if (shape === 'cone') { const dx = (x2 - x) / r, dz = (z2 - z) / r; for (let i = 0; i < (anim === 'swing' || wpn ? 14 : 46); i++) { const a = (Math.random() - 0.5) * 1.1, cs = Math.cos(a), sn = Math.sin(a), sp = r * (1.5 + Math.random() * 1.5); fx.norm.add(x + dx * 0.5, y, z + dz * 0.5, (dx * cs - dz * sn) * sp, (Math.random() - 0.4) * 2, (dz * cs + dx * sn) * sp, 0.4, 0.3, 0.8, c, 0, 2, 0.7); } this.forgeFlavor(x2, y2, z2, elem, col, 1.5); sfx.play('push', [x, y, z], 1.2); }
+        else if (shape === 'beam') {
+          // a solid glowing beam (with sparkles along it), a flash where it leaves your hands and a burst where it lands
+          const L = Math.hypot(x2 - x, y2 - y, z2 - z) || 1, ux = (x2 - x) / L, uy = (y2 - y) / L, uz = (z2 - z) / L, sx = x + ux * 0.6, sy = y + uy * 0.6 + 0.1, sz = z + uz * 0.6;
+          this.beam(sx, sy, sz, x2, y2, z2, Math.max(0.28, r * 0.32), col);
+          const n = Math.min(40, Math.ceil(L * 1.5)); for (let i = 0; i <= n; i++) { const tt = i / n; fx.trail(sx + (x2 - sx) * tt, sy + (y2 - sy) * tt, sz + (z2 - sz) * tt, col, 0.45, 0.3 + tt * 0.25); }
+          fx.flashAt(sx, sy, sz, 2.5); fx.sparks(sx, sy, sz, 10, '#ffffff', 3, 0.25, 0.12, 0);
+          fx.sparks(x2, y2, z2, 22, col, 6, 0.45, 0.16, -4); fx.ring(x2, y2, z2, 1.2, col, 0.35);
+          fx.flashAt(x2, y2, z2, 4); this.forgeFlavor(x2, y2, z2, elem, col, 1.5); sfx.play('dash', [x, y, z], 1); sfx.play('crack', [x2, y2, z2], 0.6); }
         else if (shape === 'strike') { for (let i = 0; i < 16; i++) fx.trail(x, y + i * 0.6, z, col, 0.7, 0.4); fx.explosion(x, y + 0.3, z, r * 0.8, el0 === 'fire' ? 1 : el0 === 'earth' ? 2 : 0); fx.ring(x, y + 0.1, z, r * 1.2, col, 0.6); this.forgeFlavor(x, y + 0.5, z, elem, col, 2); sfx.play('boom', [x, y, z], 1); if (this.near(x, y, z, 20)) this.shake = Math.max(this.shake, 0.5); }
         else if (shape === 'boom') { fx.ring(x, y + 0.1, z, r, col, 0.5); for (let i = 0; i < 5; i++) { const a = i / 5 * 6.28; this.forgeFlavor(x + Math.cos(a) * r * 0.6, y + 0.4, z + Math.sin(a) * r * 0.6, elem, col); } }
         else if (shape === 'pop') { fx.ring(x, y + 0.1, z, r, col, 0.35, 0.6); fx.sparks(x, y + 0.5, z, 12, col, 4, 0.35, 0.14, -4); this.forgeFlavor(x, y + 0.5, z, elem, col, 0.8); }
@@ -891,7 +1039,7 @@ export class Client {
         if (this.near(x, y, z, 25)) this.shake = Math.max(this.shake, 0.25);
         break;
       }
-      case 'forgehit': { const [, x, y, z, col, elem] = e; fx.sparks(x, y, z, 10, col, 4, 0.4, 0.16, -4); this.forgeFlavor(x, y, z, elem, col); sfx.play('hit', [x, y, z], 0.8); break; }
+      case 'forgehit': { const [, x, y, z, col, elem] = e; this.impact(x, y, z, 1.6); fx.sparks(x, y, z, 10, col, 4, 0.4, 0.16, -4); this.forgeFlavor(x, y, z, elem, col); sfx.play('hit', [x, y, z], 0.8); break; }
       case 'zgrab': fx.puff(e[1], e[2], e[3], 6, '#8fd65a', 0.3, 1.5, 0.6, 0.2, 0.6, 0.5, 0.5); this.text('NOM!', e[1], e[2] + 0.8, e[3], 'hot'); if (e[4] === this.myId) ui.pop('🧟 A ZOMBIE GOT YOU! MASH TO ESCAPE!', 'bad'); break;
       case 'jet': fx.puff(e[1], e[2], e[3], 1, '#cccccc', 0.15, 1, 0.5, 0.2, 0.6, -0.5, 0.4); if (Math.random() < 0.5) sfx.play('dash', P(1), 0.2); break;
       case 'ouch': fx.sparks(e[1], e[2], e[3], 14, '#7bed9f', 4, 0.35, 0.14); sfx.play('bonk', P(1)); this.text('OUCH! PRICKLY!', e[1], e[2] + 0.9, e[3], 'hot'); break;

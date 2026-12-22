@@ -64,7 +64,13 @@ export const MODES = {
   gold: { name: 'Gold Rush', icon: '🪙', desc: 'Grab coins. Knock people over to make them spill theirs!', time: 120 },
   bounty: { name: 'Bounty Brawl', icon: '🎯', desc: 'Everyone respawns. +1 for every player you knock off, the leader is worth 3, falling off on your own costs 1. First to 15!', time: 150 },
   infect: { name: 'Infection', icon: '🧟', desc: 'Zombies turn anyone they hold for 1.3 s: mash to break free! Humans: throw zombies off and survive the clock. Fall off and you turn too!', time: 120 },
+  // team modes: Red vs Blue. Teammates can't hit, shove or grab each other
+  team: { name: 'Team Brawl', icon: '🛡️', team: true, desc: 'Red vs Blue. No respawns: the last team with someone standing wins. You can\'t hit your own team.', time: 180 },
+  tko: { name: 'Team Knockout', icon: '⚔️', team: true, goal: 15, desc: 'Red vs Blue with respawns. Every enemy you knock off scores for your team (falling off on your own scores for theirs). First to 15!', time: 150 },
+  flag: { name: 'Flag Rush', icon: '🚩', team: true, goal: 5, desc: 'Red vs Blue. Grab the flag in the middle and bring it home to your base, or throw it to a teammate. Knock the carrier over to steal it. First to 5!', time: 240 },
 };
+export const TEAM_COLORS = ['#ff4757', '#1e90ff'];
+export const TEAM_NAMES = ['Red', 'Blue'];
 
 // throwable object types
 export const OBJ = {
@@ -83,6 +89,7 @@ export const OBJ = {
   rubble: { id: 14, shape: 'box', size: [0.6, 0.45, 0.55], mass: 9, color: '#8d8277', knockV: 5, k: 0.9 },
   toast: { id: 15, shape: 'box', size: [0.85, 0.85, 0.2], mass: 3, color: '#d9a25e', knockV: 3, k: 1.5 },
   duck: { id: 13, shape: 'box', size: [0.5, 0.55, 0.6], mass: 3, color: '#ffd700', knockV: 3, k: 1.6, squeak: 1 },
+  flag: { id: 16, shape: 'box', size: [0.3, 1.5, 0.3], mass: 10, color: '#ffd32a', knockV: 99, k: 0 },
 };
 export const OBJ_BY_ID = {};
 for (const k in OBJ) { OBJ[k].key = k; OBJ_BY_ID[OBJ[k].id] = OBJ[k]; }

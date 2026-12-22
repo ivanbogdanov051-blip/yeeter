@@ -45,6 +45,10 @@ Matches are peer-to-peer (PeerJS), so the people you play with need to reach the
 ## Modes
 In a private room the host picks one (or Random); in the online room everyone votes. **Free For All**, **King of the Hill**, **Race**, **Hot Potato**, **Gold Rush**, plus:
 - **🎯 Bounty Brawl:** everyone respawns. Knocking someone off scores 1 point, the leader carries a bounty worth 3, and falling off on your own costs 1. First to 15, or the most points when time runs out.
+- **Team modes (Red vs Blue):** teams are split evenly (people spread across both sides), you spawn on your side of the map, and you can't shove, grab or blast your own team. Your body is tinted your team's colour.
+  - **🛡️ Team Brawl:** no respawns. The last team with anyone standing wins.
+  - **⚔️ Team Knockout:** everyone respawns. Each knockout scores for the other team, and so does falling off on your own. First to 15.
+  - **🚩 Flag Rush:** a flag appears in the middle of the map. Grab it and carry it into your base ring, or throw it to a teammate. You're a bit slower while you carry it, and knocking the carrier over makes them drop it. First to 5 captures. A flag that sits untouched goes back to the middle, and the bases never crumble.
 - **🧟 Infection:** one or two players start as zombies. A zombie that holds a human for 1.3 s turns them, so mash Space to break free, or have a friend knock the zombie off you. Falling off also turns you. Humans who survive the 2 minutes win.
 
 ## Attack Forge: your 5 attacks
@@ -117,9 +121,13 @@ Everything is free. Click **🎨 Look** in the main menu (or open the **Style** 
 - Maps are big at the start and fall apart over the round. After about 20 seconds (about 30 in other modes), the outer floor slabs start to crumble: a slab shakes and glows red, then drops. In FFA this speeds up until only the core is left. Other modes stop at half, and keep the slabs under spawns, hills and checkpoints. Races don't crumble at all.
 - TNT blows holes straight through the floor. Meteors and lava bombs wear it down more slowly.
 - Chaos events hit about every 30 to 45 seconds: low gravity, hurricane, butter floor, hyper speed, airstrike or earthquake.
-- Momentum matters: sprinting into slower players knocks them back, big drops knock you over, and running throws go further.
+- Momentum matters: sprinting into slower players knocks them back, big drops knock you over, and running throws go further. Running into a shove or an attack hits harder and carries your speed into them.
+- Bodies react to hits: a medium hit makes you stagger the way it pushed you, arms flailing, and a second hit while you're reeling floors you much more easily. Standing right at an edge makes you teeter with your arms going round, and a small shove takes you over. When you're knocked down, your head and arms fly further than your legs, so bodies fold and tumble.
+- Landing from a big jump or fall while running turns into a forward roll that keeps most of your speed.
+- Attacks have weight: sword swings leave a glowing slash and step you into the swing, beams are solid glowing beams that kick you back as you fire, whoever gets hit flashes white, and a big hit near you freezes the action for a split second.
 - Weight matters: carrying a person or an anvil slows you down and lowers your jump. Throwing something heavy pushes you back, which really shows on ice. A captive who mashes to escape makes you stagger.
 - Wind blows light things like beach balls, ducks and toast around. A breaking wall or crate shoves anyone standing next to it, and bodies slammed into walls thud and stay dazed longer.
 - Map surfaces look like real materials: cracked stone, wood boards with grain and knots, brushed and riveted metal, concrete, grass, rippled sand, cracked ice and lava with a cooling crust. They are drawn in code (`js/textures.js`) with a bump map, so light catches cracks and gaps. Textures follow the world, so slab sides don't stretch and neighbouring slabs line up. Plain-coloured pieces get faint weathering.
 - Water swells and ripples smoothly and reflects the sky, and clouds drift overhead (dim ones at night, none on the Moon).
 - Graphics: High adds bloom and sky reflections, Medium keeps reflections, and Low turns off shadows and bump maps for phones.
+- Less lag: if frames run slow, the game draws at a lower resolution, and turns off bloom if even that isn't enough. It goes back up when there's room again. Floor slabs with nothing below them don't cast shadows, and neither do tiny accessory bits. Online, the game measures how evenly updates arrive and only buffers as much as your connection needs.

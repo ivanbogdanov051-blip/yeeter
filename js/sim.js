@@ -3,9 +3,9 @@ import * as CANNON from 'cannon-es';
 import * as THREE from 'three';
 import { createWorld, makeCtrl, makeRagdoll, setGroup, makeObjBody, CTRL_FOOT, V3 } from './physics.js';
 import { computePose, makeAnim, ANIM_KEYS, NP } from './character.js';
-import { MAPS, buildMap } from './maps.js';
+import { MAPS, buildMap, teamBases } from './maps.js';
 import { Builder } from './builder.js';
-import { G, F, B, OBJ, MODES, CHG_KIND, THROWABLE, FORGE_BITS, clamp, lerpAngle, mulberry } from './config.js';
+import { G, F, B, OBJ, MODES, CHG_KIND, THROWABLE, FORGE_BITS, TEAM_NAMES, clamp, lerpAngle, mulberry } from './config.js';
 import { botThink, BOT_LEVELS } from './bots.js';
 import { WEAPONS, steerVec } from './forge.js';
 
@@ -22,6 +22,9 @@ const fe = (f) => f.elems?.length ? [f.elem, ...f.elems].join(',') : f.elem;
 const ORBIT_W = 4.2; // how fast orbiting pieces go round (rad/s); the client uses the same
 const _fq = new THREE.Quaternion(), _fq2 = new THREE.Quaternion(), _fa = new THREE.Vector3(), _fv = new THREE.Vector3();
 const RUN = 9.2, JUMP = 9.6; // run speed (m/s) & jump velocity
+// how much of a hit each body part takes (hips, chest, head, arms, legs): the top half and the hands fly further
+// than the feet, so a knocked body folds and tumbles instead of sliding away stiff
+const HIT_SPREAD = [0.9, 1.06, 1.14, 1.1, 1.2, 1.1, 1.2, 0.84, 0.76, 0.84, 0.76];
 // chaos events: icon, name, subtitle, duration (s)
 const EVENTS = {
   lowgrav: ['🌙', 'LOW GRAVITY', 'Everything floats for a bit', 10],
@@ -55,6 +58,9 @@ export class Sim {
     this.bountyId = -1; this.infStarted = false; this.forgeQ = []; this.zones = []; this.decoys = []; this.projs = []; this.orbits = []; this.traps = []; this.fid = 0;
     this.hillIdx = 0; this.hillT = 0; this.bomb = null; this.bombT = 2; this.bombLeft = 0; this.bombOwner = -1;
     this.coinT = 0; this.raceEnd = Infinity; this.dropT = this.lobby ? 4 : 9; this.padCd = {};
+    // team modes: Red (0) vs Blue (1). Bases and the flag's spot come from the map (see teamBases)
+    this.teams = !!MODES[modeId]?.team; this.tscore = [0, 0]; this.winTeam = -1;
+    if (this.teams) { this.tb = teamBases(this.map); this.flagObj = null; this.flagT = 4; }
     this.map.update?.(1 / 60, 0, this);
     // destruction & chaos events
     this.brk = this.B.brk; this.brkQ = []; this.broken = []; this.brkShape = new Map(); this.collapseQ = [];
@@ -114,9 +120,11 @@ export class Sim {
       pushT: 0, kickT: 0, kickC: 0, poundT: 0, clapT: 0, dashT: 0, knockT: 0, prot: 2, swingA: 0, fire: 0,
       score: 0, cp: 0, lap: 0, respawnT: 0, out: false, inHill: false, ai: {},
       shieldT: 0, jetFuel: 1.1, jetOn: false, frozen: 0, blowFuel: 2.2, blowOn: false, blowX: 0, blowZ: 0, rageT: 0, zom: false, hideT: 0, fanim: null, fspin: 0, fflip: 0,
+      stagT: 0, stagK: 0, stagX: 0, stagZ: 0, teeter: 0, teeterTo: 0, rollT: 0,
     };
     a.ctrl.ud = { kind: 'ctrl', actor: a };
     for (const p of a.parts) p.ud = { kind: 'part', actor: a };
+    a.team = this.teams && !spectate ? this.pickTeam(a) : -1;
     a.ctrl.addEventListener('collide', (e) => {
       const imp = Math.abs(e.contact.getImpactVelocityAlongNormal());
       this.hitQ.push({ a, body: e.body, imp });
@@ -125,6 +133,28 @@ export class Sim {
     if (spectate) { a.state = 'dead'; a.out = true; }
     else this.spawnActor(a, this.actors.length - 1);
     return a;
+  }
+  // the smaller team (ties: spread the people out, then a coin flip)
+  pickTeam(a) {
+    const n = [0, 0], h = [0, 0];
+    for (const o of this.actors) if (o.team >= 0) { n[o.team]++; if (!o.bot) h[o.team]++; }
+    if (n[0] !== n[1]) return n[0] < n[1] ? 0 : 1;
+    if (!a.bot && h[0] !== h[1]) return h[0] < h[1] ? 0 : 1;
+    return this.rng() < 0.5 ? 0 : 1;
+  }
+  // teammates (in a team mode) can't hit, shove or grab each other
+  ally(a, o) { return this.teams && !!a && !!o && a !== o && a.team >= 0 && a.team === o.team; }
+  basePos(t) { const b = this.tb.bases[t]; return this.map.xform ? this.map.xform(b) : b; }
+  // spawn on your own team's side: one of the spawn spots nearest your base
+  teamSpawn(a) {
+    const b = this.tb.bases[a.team], d = (s) => Math.hypot(s[0] - b[0], s[2] - b[2]);
+    const near = this.map.spawns.slice().sort((p, q) => d(p) - d(q)).slice(0, Math.max(1, Math.ceil(this.map.spawns.length / 2)));
+    const holes = !!this.broken?.length, k0 = Math.floor(this.rng() * near.length);
+    for (let k = 0; k < near.length; k++) {
+      const s = near[(k0 + k) % near.length], w = this.map.xform ? this.map.xform(s) : s;
+      if (!holes || this.groundAt(w[0], w[1] + 1.5, w[2], 5) !== null) return w;
+    }
+    return this.spawnPoint(Math.floor(this.rng() * 8));
   }
   removeActor(id) {
     const a = this.actorById(id); if (!a) return;
@@ -159,13 +189,14 @@ export class Sim {
     return ray.hasHit ? ray.hitPointWorld.y : null;
   }
   spawnActor(a, idx, at) {
-    const p = at || this.spawnPoint(idx);
+    const p = at || (this.teams && a.team >= 0 ? this.teamSpawn(a) : this.spawnPoint(idx));
     this.setRag(a, false); this.setCtrl(a, true);
     a.ctrl.position.set(p[0] + (this.rng() - 0.5) * 0.4, p[1] + CTRL_FOOT + 0.15, p[2] + (this.rng() - 0.5) * 0.4);
     a.ctrl.velocity.set(0, 0, 0);
     setGroup(a.parts, G.PART, PART_MASK);
     Object.assign(a, { state: 'stand', stun: 0, holding: null, heldBy: null, grabLock: false, freeFrom: -1, chg: null, hang: null, slideT: 0, pushT: 0, kickT: 0, poundT: 0, dashT: 0, clapT: 0, knockT: 0, prot: 2, blend: 0, fire: 0, lastHit: null, fallV: 0, airT: 0, lastSp: null,
-      shieldT: 0, frozen: 0, jetFuel: 1.1, jetOn: false, blowOn: false, blowX: 0, blowZ: 0, rageT: 0, fdash: null, hideT: 0, fanim: null, fspin: 0, fflip: 0 });
+      shieldT: 0, frozen: 0, jetFuel: 1.1, jetOn: false, blowOn: false, blowX: 0, blowZ: 0, rageT: 0, fdash: null, hideT: 0, fanim: null, fspin: 0, fflip: 0,
+      stagT: 0, teeter: 0, teeterTo: 0, rollT: 0 });
     const c = this.map.center;
     a.yaw = Math.atan2(c[0] - p[0], c[1] - p[2]);
     if (Math.hypot(c[0] - p[0], c[1] - p[2]) < 0.5) a.yaw = 0;
@@ -225,7 +256,7 @@ export class Sim {
     }
     a.prot = Math.max(0, a.prot - dt);
     for (const k in a.cd) a.cd[k] -= dt;
-    a.pushT -= dt; a.clapT -= dt; a.fire -= dt; a.upT -= dt; a.shieldT -= dt; a.rageT -= dt; a.frozen -= dt; a.hideT -= dt;
+    a.pushT -= dt; a.clapT -= dt; a.fire -= dt; a.upT -= dt; a.shieldT -= dt; a.rageT -= dt; a.frozen -= dt; a.hideT -= dt; a.stagT -= dt; a.rollT -= dt;
     if (a.state !== 'stand') { a.hideT = 0; a.fanim = null; } // knocked over: the decoy trick and any move end
     if (a.state === 'stand') this.updateStand(a, dt, frozen);
     else this.updateRag(a, dt);
@@ -309,6 +340,18 @@ export class Sim {
       else { v.x += (tx - v.x) * f; v.z += (tz - v.z) * f; }
     }
     a.knockT -= dt; a.blowX = a.blowZ = 0;
+    // standing right at an edge: you wobble with your arms going, and a shove takes you over far more easily.
+    // (one look ahead every 4 ticks per player keeps it cheap)
+    if (((this.tick + a.id) & 3) === 0) {
+      let edge = 0;
+      const hs = Math.hypot(v.x - a.gVel.x, v.z - a.gVel.z);
+      if (a.grounded && !a.holding && !a.chg && a.slideT <= 0 && !frozen && hs < 3 && !this.lobby) {
+        const cp = c.position, feet = cp.y - CTRL_FOOT;
+        if (this.groundAt(cp.x + fx * 0.55, feet + 0.4, cp.z + fz * 0.55, 1.8) === null) edge = 1;
+      }
+      a.teeterTo = edge;
+    }
+    a.teeter += (a.teeterTo - a.teeter) * (1 - Math.exp(-6 * dt));
     if (a.grounded) { a.coyote = 0.12; a.jumps = 1; a.airT = 0; } else { a.coyote -= dt; a.airT += dt; }
     if (!frozen && (inp.pressed & B.JUMP)) {
       const jv = JUMP * (1 + 0.08 * this.up(a, 'jmp')) * (this.spdMul > 1 ? 1.12 : 1) * (1 - this.carryMass(a) / 700);
@@ -349,7 +392,15 @@ export class Sim {
       // a really big drop knocks you off your feet
       const big = a.fallV < -20.5 && !frozen && !this.lobby;
       const fv = a.fallV; a.fallV = 0;
+      const hsL = Math.hypot(v.x - a.gVel.x, v.z - a.gVel.z);
       if (big && this.has(a, 'rubber')) { v.y = Math.min(15, -fv * 0.55); a.grounded = false; this.fx('boing', c.position.x, c.position.y, c.position.z); }
+      else if (!a.holding && !frozen && ((big && hsL > 5.5) || (fv < -15 && hsL > 7 && a.rollT <= 0))) {
+        // landing on the run: tuck and roll and keep going (from really high it still costs you some speed)
+        a.rollT = 0.5; const keep = big ? 0.75 : 0.93;
+        v.x = a.gVel.x + (v.x - a.gVel.x) * keep; v.z = a.gVel.z + (v.z - a.gVel.z) * keep;
+        a.yaw = Math.atan2(v.x - a.gVel.x, v.z - a.gVel.z);
+        this.fx('roll', c.position.x, c.position.y - CTRL_FOOT, c.position.z, -fv);
+      }
       else if (big) { this.ragdollify(a, v.x * 0.4, 2.5, v.z * 0.4, Math.min(1.6, 0.5 + (-fv - 20.5) * 0.08)); return; }
     }
   }
@@ -424,6 +475,7 @@ export class Sim {
       if (o === a || o.state === 'dead' || o.state === 'fin' || o.prot > 0 || o.heldBy || o.holding?.a === a || o.shieldT > 0) continue;
       if (o.freeFrom === a.id && this.t - o.freeT < 1.2) continue; // just threw them / they just broke free
       if (a.zom && o.zom) continue; // zombies don't bother each other
+      if (this.ally(a, o)) continue;
       const s = test(this.chestPos(o), 0);
       if (s < bd) { bd = s; best = o; kind = 'p'; }
     }
@@ -460,7 +512,7 @@ export class Sim {
   // carrying slows you down by weight; Strength helps
   carryMul(a) {
     const m = this.carryMass(a); if (!m) return 1;
-    return clamp(1 - m / 380 * (1 - 0.1 * this.up(a, 'str')), 0.7, 0.99);
+    return clamp(1 - m / 380 * (1 - 0.1 * this.up(a, 'str')), 0.7, 0.99) * (a.holding.kind === 'o' && a.holding.o.type === 'flag' ? 0.82 : 1);
   }
   updateHold(a, dt) {
     const h = a.holding;
@@ -556,8 +608,11 @@ export class Sim {
 
   push(a, c) {
     a.pushT = 0.25; a.cd.push = 0.3;
-    const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw), cp = a.ctrl.position;
-    const range = 2.1 + 0.7 * c, pw = (8 + 15 * c) * (1 + 0.15 * this.up(a, 'str')) * (a.rageT > 0 ? 1.3 : 1) * (a.bot ? (BOT_LEVELS[this.host.botLevel] || BOT_LEVELS.normal).power : 1);
+    const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw), cp = a.ctrl.position, av = a.ctrl.velocity;
+    // running into a shove puts your weight behind it; standing still you step into it
+    const mo = clamp(((av.x - a.gVel.x) * fx + (av.z - a.gVel.z) * fz) / RUN, 0, 1.3);
+    if (a.grounded) { const st = 2.2 * (1 - Math.min(1, mo)); av.x += fx * st; av.z += fz * st; }
+    const range = 2.1 + 0.7 * c + 0.5 * mo, pw = (8 + 15 * c) * (1 + 0.3 * mo) * (1 + 0.15 * this.up(a, 'str')) * (a.rageT > 0 ? 1.3 : 1) * (a.bot ? (BOT_LEVELS[this.host.botLevel] || BOT_LEVELS.normal).power : 1);
     this.fx('push', cp.x + fx * 0.8, cp.y + 0.4, cp.z + fz * 0.8, a.yaw, c);
     const bombHeld = a.holding?.kind === 'o' && a.holding.o.type === 'bomb';
     for (const o of this.actors) {
@@ -775,7 +830,8 @@ export class Sim {
       }
       this.forgeObjs(a, f, ox, oy, oz, R, fx, fz, 0.55);
       this.blastBreak(ox + fx * R * 0.5, oy, oz + fz * R * 0.5, R * 0.5, dmg, a.id, 0.4);
-      this.fx('forge', 'cone', a.id, ox, oy, oz, ox + fx * R, oy, oz + fz * R, R, f.color, fe(f));
+      this.fx('forge', 'cone', a.id, ox, oy, oz, ox + fx * R, oy, oz + fz * R, R, f.color, fe(f), f.anim || '', f.weapon ? 1 : 0, a.fanim?.alt ? -1 : 1);
+      if (o.self && a.state === 'stand' && a.dashT <= 0) { const v = a.ctrl.velocity, l = 3 + Math.min(3, R * 0.4); v.x += fx * l; v.z += fz * l; } // step into the swing
       if (f.boom) this.forgeBlast(a, f, cast, ox + fx * R * 0.6, o.feet, oz + fz * R * 0.6, 2.6, 'boom');
     } else if (f.shape === 'beam' || (f.shape === 'dash' && !o.self)) {
       // a piercing line until it meets a wall (a clone's or a sideways dash is a ghostly rush along the line)
@@ -791,6 +847,7 @@ export class Sim {
       const ex = ox + dx * L, ey = oy + dy * L, ez = oz + dz * L;
       this.blastBreak(ex, ey, ez, 1.6, dmg, a.id, 0.4);
       this.fx('forge', ghost ? 'dash' : 'beam', a.id, ox, oy, oz, ex, ey, ez, R, f.color, fe(f));
+      if (!ghost && o.self && a.state === 'stand' && cast && !cast.kicked) { cast.kicked = 1; const v = a.ctrl.velocity, k = Math.min(5, 1.5 + f.power * 0.18) * (a.grounded ? 1 : 0.6); v.x -= dx * k; v.z -= dz * k; if (!a.grounded) v.y = Math.max(v.y, 1.5); } // the kick of firing it
       if (f.boom) { const g = this.groundAt(ex, ey + 0.5, ez, 4); this.forgeBlast(a, f, cast, ex, g ?? ey - 1, ez, 3, 'boom'); }
     } else if (f.shape === 'strike') { const [x, y, z] = this.forgeTarget(a, f, o); this.forgeStrike(a, f, cast, x, y, z, R); }
     else if (f.shape === 'dash') {
@@ -1000,7 +1057,8 @@ export class Sim {
     // one use can hit the same person at most 3 times, each hit weaker (so clones, combos and patterns don't stack up)
     let km = 1;
     if (cast) { const n = cast.hits.get(o) || 0; if (n >= 3) return; cast.hits.set(o, n + 1); km = 0.6 ** n; }
-    const P = km * f.power * (1 + 0.1 * this.up(a, 'str')) * (a.rageT > 0 ? 1.15 : 1) * (a.bot ? (BOT_LEVELS[this.host.botLevel] || BOT_LEVELS.normal).power : 1);
+    const av = a.ctrl.velocity, mo = a.state === 'stand' ? clamp(((av.x - a.gVel.x) * dx + (av.z - a.gVel.z) * dz) / RUN, 0, 1.2) : 0;
+    const P = km * f.power * (1 + 0.22 * mo) * (1 + 0.1 * this.up(a, 'str')) * (a.rageT > 0 ? 1.15 : 1) * (a.bot ? (BOT_LEVELS[this.host.botLevel] || BOT_LEVELS.normal).power : 1);
     const p = this.chestPos(o);
     let hx = p.x - ox, hz = p.z - oz; const hl = Math.hypot(hx, hz);
     if (hl < 0.3) { hx = dx; hz = dz; } else { hx /= hl; hz /= hl; }
@@ -1009,6 +1067,7 @@ export class Sim {
     else if (f.eff === 'launch') { vx = hx * P * 0.3; vy = P * 1.02; vz = hz * P * 0.3; }
     else if (f.eff === 'spin') { vx = (-hz * 0.8 + hx * 0.35) * P; vy = 7.5; vz = (hx * 0.8 + hz * 0.35) * P; }
     else { vx = hx * P; vy = 5 + P * 0.22; vz = hz * P; }
+    if (mo > 0 && f.eff !== 'pull') { vx += (av.x - a.gVel.x) * 0.3; vz += (av.z - a.gVel.z) * 0.3; } // your speed carries into them
     this.knock(o, vx, vy, vz, a.id, f.stun, true);
     const els = f.elems || [], hasEl = (e) => f.elem === e || els.includes(e);
     if (o.state === 'rag' && !(o.shieldT > 0)) {
@@ -1056,6 +1115,7 @@ export class Sim {
     if (o.state === 'dead' || o.state === 'fin' || o.heldBy) return;
     if (o.prot > 0 && by != null) return;
     if (o.prot > 1.4) return; // the first moment after (re)spawning nothing can knock you, not even the map
+    if (this.teams && by != null && by !== o.id && this.ally(this.actorById(by), o)) return; // no friendly fire
     if (o.shieldT > 0) {
       // the bubble soaks up most of it and bounces part of the hit back at whoever threw it
       const p = this.chestPos(o);
@@ -1072,10 +1132,13 @@ export class Sim {
     if (wt) { const f = 1 - 0.06 * wt; vx *= f; vy *= f; vz *= f; }
     const mag = Math.hypot(vx, vy, vz);
     if (o.state === 'stand') {
-      const thr = 9 + 2.4 * this.up(o, 'bal');
+      // still reeling from the last hit, or teetering on an edge: it takes far less to put you down
+      const thr = (9 + 2.4 * this.up(o, 'bal')) * (o.stagT > 0 ? 0.6 : 1) * (o.teeter > 0.4 ? 0.65 : 1);
       if (!force && mag < thr && !o.hang) {
         o.ctrl.velocity.x += vx * 0.75; o.ctrl.velocity.y = Math.max(o.ctrl.velocity.y, vy * 0.5 + 1.5); o.ctrl.velocity.z += vz * 0.75;
         o.knockT = 0.35; const p = o.ctrl.position; this.fx('bump', p.x, p.y + 0.4, p.z, mag);
+        // a real hit makes you stagger: knocked off balance in the direction it came from, arms flailing
+        if (mag > 2.5) { o.stagT = 0.3 + Math.min(0.45, mag * 0.04); o.stagK = clamp(mag / thr, 0.35, 1); o.stagX = vx / mag; o.stagZ = vz / mag; o.rollT = 0; }
         return;
       }
       this.ragdollify(o, vx, vy, vz, stun * (1 - 0.08 * this.up(o, 'bal')));
@@ -1091,16 +1154,19 @@ export class Sim {
     if (o.state !== 'stand') return;
     if (o.holding) this.release(o, 0, true);
     o.chg = null; o.kickT = 0; o.dashT = 0; o.fdash = null; o.poundT = 0; o.slideT = 0; o.hang = null; o.climbT = 0;
-    const cv = o.ctrl.velocity;
+    const cv = o.ctrl.velocity, hm = Math.hypot(vx, vz), hx = hm > 0.01 ? vx / hm : 0, hz = hm > 0.01 ? vz / hm : 0, j = Math.min(1.2, hm * 0.06);
     for (let i = 0; i < NP; i++) {
-      const p = o.parts[i];
+      const p = o.parts[i], k = HIT_SPREAD[i];
       p.position.set(o.P[i * 3], o.P[i * 3 + 1], o.P[i * 3 + 2]);
       p.quaternion.set(o.Q[i * 4], o.Q[i * 4 + 1], o.Q[i * 4 + 2], o.Q[i * 4 + 3]);
-      p.velocity.set(cv.x + vx, cv.y + vy, cv.z + vz);
+      p.velocity.set(cv.x + vx * k + (this.rng() - 0.5) * j, cv.y + vy * (0.9 + 0.1 * k), cv.z + vz * k + (this.rng() - 0.5) * j);
       p.angularVelocity.set(0, 0, 0);
       p.wakeUp();
     }
-    o.parts[1].angularVelocity.set((this.rng() - 0.5) * 6, (this.rng() - 0.5) * 4, (this.rng() - 0.5) * 6);
+    // the chest tips over the way the hit pushed it (plus a little random spin)
+    const tip = Math.min(7, hm * 0.35);
+    o.parts[1].angularVelocity.set((this.rng() - 0.5) * 6 + hz * tip, (this.rng() - 0.5) * 4, (this.rng() - 0.5) * 6 - hx * tip);
+    o.stagT = 0; o.teeter = 0; o.rollT = 0;
     setGroup(o.parts, G.PART, PART_MASK);
     this.setCtrl(o, false); this.setRag(o, true);
     o.state = 'rag'; o.stun = stun; o.ragT = 0; o.escape = 0; o.blend = 0; o.lastSp = null;
@@ -1319,6 +1385,7 @@ export class Sim {
         if (ob.type === 'lavabomb' || ob.type === 'meteor') { this.removeObj(ob); continue; }
         if (p.y < ky + 1 && this.map.cause !== 'fall' && this.map.cause !== 'space') this.fx(this.map.cause === 'lava' ? 'sizzle' : 'splash', p.x, ky, p.z, 0.6);
         if (ob.type === 'bomb') { this.bombLost(ob); continue; }
+        if (ob.type === 'flag') { this.removeObj(ob); this.flagT = 2; this.announce('🚩 THE FLAG FELL OFF!', 'A new one is coming'); continue; }
         this.removeObj(ob); continue;
       }
       if (ob.type === 'banana' && !ob.heldBy) {
@@ -1392,6 +1459,14 @@ export class Sim {
         break;
       }
       case 'infect': a.respawnT = 2.5; if (!a.zom && this.infStarted) this.infect(a, kb != null ? this.actorById(kb) : null); break;
+      case 'team': { a.out = true; this.elim.push(a.id); const k = kb != null ? this.actorById(kb) : null; if (k && k.team !== a.team) k.score++; break; }
+      case 'tko': {
+        a.respawnT = 2.5;
+        const k = kb != null ? this.actorById(kb) : null;
+        if (k && k.team !== a.team) { this.tscore[k.team]++; k.score++; } else if (a.team >= 0) this.tscore[1 - a.team]++;
+        break;
+      }
+      case 'flag': { a.respawnT = 3; const k = kb != null ? this.actorById(kb) : null; if (k && k.team !== a.team) k.score++; break; }
       default: a.respawnT = 2.5;
     }
   }
@@ -1493,6 +1568,14 @@ export class Sim {
         if (!zs.length && hum.length > 1) this.infect(hum[Math.floor(this.rng() * hum.length)], null, true);
         if (pt > this.timeLimit) { for (const a of hum) a.score += 30; return this.end(); }
       }
+    } else if (m === 'team') {
+      const left = [0, 0]; for (const a of this.actors) if (!a.out && a.team >= 0) left[a.team]++;
+      if (this.actors.length > 1 && (!left[0] || !left[1])) { this.winTeam = left[0] ? 0 : left[1] ? 1 : -1; return this.end(true); }
+    } else if (m === 'tko') {
+      const g = MODES.tko.goal;
+      if (this.tscore[0] >= g || this.tscore[1] >= g) { this.winTeam = this.tscore[0] >= g ? 0 : 1; return this.end(true); }
+    } else if (m === 'flag') {
+      if (this.flagUpdate(dt)) return;
     } else if (m === 'gold') {
       this.coinT -= dt;
       const coins = this.objs.filter(o => o.type === 'coin').length;
@@ -1512,6 +1595,50 @@ export class Sim {
       }
     }
     if (pt > this.timeLimit) this.end();
+  }
+  // Flag Rush: the flag sits in the middle; bring it (or throw it) into your own base. Idle flags go home
+  flagUpdate(dt) {
+    let f = this.flagObj;
+    if (!f || f.dead) {
+      this.flagObj = null;
+      if ((this.flagT -= dt) <= 0) {
+        const s = this.tb.flag, w = this.map.xform ? this.map.xform([s[0], s[1] + 1.4, s[2]]) : [s[0], s[1] + 1.4, s[2]];
+        this.flagObj = f = this.spawnObj('flag', w[0], w[1], w[2]); f.idle = 0; f.team = -1;
+        this.fx('flagspawn', w[0], w[1], w[2]);
+        if (this.playT > 6) this.announce('🚩 NEW FLAG!', 'Grab it and bring it home');
+      }
+      return false;
+    }
+    const holder = f.heldBy, fp = f.body.position;
+    if (holder && holder.team !== f.team) {
+      if (f.team >= 0) this.announce(`🚩 ${TEAM_NAMES[holder.team].toUpperCase()} STOLE THE FLAG!`, holder.info.name);
+      f.team = holder.team; this.fx('flagtake', fp.x, fp.y, fp.z, holder.team, holder.id);
+    }
+    // whoever is bringing it in: the carrier, or whoever threw it a moment ago
+    const who = holder || (f.thrower != null && this.t - f.thrownT < 4 ? this.actorById(f.thrower) : null);
+    if (who && who.team >= 0) {
+      const b = this.basePos(who.team);
+      if (Math.hypot(fp.x - b[0], fp.z - b[2]) < this.tb.r && Math.abs(fp.y - b[1]) < 3.5) {
+        this.tscore[who.team]++; who.score += 3;
+        if (holder) this.release(holder, 0, true);
+        this.removeObj(f); this.flagObj = null; this.flagT = 5;
+        this.fx('capture', b[0], b[1], b[2], who.team, who.id);
+        if (this.tscore[who.team] >= MODES.flag.goal) { this.winTeam = who.team; this.end(true); return true; }
+        this.announce(`🚩 ${TEAM_NAMES[who.team].toUpperCase()} SCORES!`, `${who.info.name} brought it home · ${this.tscore[0]} – ${this.tscore[1]}`);
+        return false;
+      }
+    }
+    if (holder) f.idle = 0;
+    else if ((f.idle += dt) > 18) { this.removeObj(f); this.flagObj = null; this.flagT = 0.5; }
+    return false;
+  }
+  // who's ahead when time runs out (-1: a draw)
+  teamLead() {
+    const s = this.tscore.slice();
+    if (this.modeId === 'team') { s[0] = s[1] = 0; for (const a of this.actors) if (!a.out && a.team >= 0) s[a.team]++; }
+    if (s[0] !== s[1]) return s[0] > s[1] ? 0 : 1;
+    const k = [0, 0]; for (const a of this.actors) if (a.team >= 0) k[a.team] += a.score;
+    return k[0] === k[1] ? -1 : k[0] > k[1] ? 0 : 1;
   }
   infect(o, by, first = false) {
     if (o.zom) return;
@@ -1568,6 +1695,8 @@ export class Sim {
   ranking() {
     const m = this.modeId, ids = this.actors.map(a => a.id);
     const by = (f) => ids.slice().sort((x, y) => f(this.actorById(y)) - f(this.actorById(x)));
+    // team modes: the winning team first, each team ordered by what its players did
+    if (this.teams) return by(a => (a.team === this.winTeam ? 1e6 : 0) + a.score * 100 + (a.out ? 0 : 50));
     if (m === 'ffa' || m === 'potato') {
       const alive = this.actors.filter(a => !a.out).map(a => a.id);
       return [...alive, ...this.elim.slice().reverse().filter(id => ids.includes(id))];
@@ -1582,6 +1711,10 @@ export class Sim {
     if (this.phase === 'end') return;
     this.phase = 'end'; this.endT = 0;
     if (slow) this.slowmo = 1.6;
+    if (this.teams) {
+      if (this.winTeam < 0) this.winTeam = this.teamLead();
+      this.announce(this.winTeam >= 0 ? `${this.winTeam ? '🔵' : '🔴'} ${TEAM_NAMES[this.winTeam].toUpperCase()} TEAM WINS!` : '🤝 DRAW!', this.modeId === 'team' ? '' : `${this.tscore[0]} – ${this.tscore[1]}`);
+    }
     const rank = this.ranking();
     this.winner = rank[0];
     this.host.onRoundEnd(rank);
@@ -1639,6 +1772,19 @@ export class Sim {
       T.lean = 0.05; T.crouch = 0; T.bob = 0; T.head = -0.35; T.aLx = T.aRx = -3.0; T.aLz = T.aRz = 0.18; T.aLe = T.aRe = 0.15;
       T.lLx = 0.15 + sw; T.lRx = 0.1 - sw; T.lLk = 0.35; T.lRk = 0.25;
     }
+    // staggering from a hit: thrown off balance the way it pushed you, arms windmilling, feet stumbling
+    if (a.stagT > 0 && !a.holding && !a.hang) {
+      const k = a.stagK * Math.min(1, a.stagT / 0.2), fy = Math.sin(a.yaw), fz = Math.cos(a.yaw);
+      const fwd = a.stagX * fy + a.stagZ * fz, side = a.stagX * fz - a.stagZ * fy;
+      T.lean += 0.75 * fwd * k; T.roll += -0.5 * side * k; T.head += -0.35 * fwd * k; T.twist += Math.sin(t * 13) * 0.12 * k;
+      T.aLx = -1.1 + Math.sin(t * 16) * 1.2 * k; T.aRx = -1.1 + Math.cos(t * 14) * 1.2 * k; T.aLz = T.aRz = 0.25 + 0.9 * k; T.aLe = T.aRe = 0.5;
+      T.lLx += Math.sin(t * 15) * 0.55 * k; T.lRx -= Math.sin(t * 15) * 0.55 * k;
+    } else if (a.teeter > 0.05 && !a.holding && !a.chg) {
+      // teetering on an edge: leaning out over it, arms going round to keep balance
+      const k = a.teeter, w = t * 9 + a.id;
+      T.lean = 0.3 * k + Math.sin(w * 0.7) * 0.12 * k; T.head = 0.35 * k; T.crouch = 0.06 * k; T.roll = Math.sin(w * 0.5) * 0.08 * k;
+      T.aLx = -1.2 + Math.sin(w) * 1.5 * k; T.aRx = -1.2 + Math.sin(w + 1.7) * 1.5 * k; T.aLz = T.aRz = 0.4 + 0.9 * k; T.aLe = T.aRe = 0.3;
+    }
     // forged-attack moves
     a.fspin = 0; a.fflip = 0;
     const fa = a.fanim;
@@ -1667,10 +1813,11 @@ export class Sim {
         if (u < 0.45) { const k = u / 0.45; T.aRx = -2.9 * k; T.aRz = 0.25; T.aRe = 1.2 * k; T.aLx = -1.0 * k; T.lean = -0.25 * k; T.twist = 0.45 * k; T.lLx = -0.45; T.lRx = 0.35; }
         else { const k = Math.min(1, (u - 0.45) / 0.25); T.aRx = -2.9 + 2.0 * k; T.aRe = 0.1; T.aRz = 0.1; T.aLx = 0.3; T.lean = 0.35 * k; T.twist = -0.4 * k; T.lLx = -0.5; T.lRx = 0.45; }
       } else if (fa.k === 'swing') {
-        // arm out to the side, then a sweep across the front (alternating arms in a combo)
-        const F = sd > 0 ? 'R' : 'L';
-        if (u < 0.28) { T['a' + F + 'z'] = 1.4; T['a' + F + 'x'] = -1.2; T['a' + F + 'e'] = 0.3; T.twist = 0.55 * sd; T.crouch = 0.1; }
-        else { const k = Math.min(1, (u - 0.28) / 0.2); T['a' + F + 'x'] = -1.5; T['a' + F + 'z'] = 1.4 - 1.5 * k; T['a' + F + 'e'] = 0.05; T.twist = (0.55 - 1.2 * k) * sd; T.lean = 0.3 * k; T.lLx = -0.5; T.lRx = 0.4; }
+        // wind right back (arm out and behind, body coiled), then whip all the way across and follow through,
+        // stepping into it (alternating arms in a combo)
+        const F = sd > 0 ? 'R' : 'L', O = sd > 0 ? 'L' : 'R';
+        if (u < 0.26) { const k = u / 0.26; T['a' + F + 'z'] = 1.5; T['a' + F + 'x'] = -0.6 - 0.5 * k; T['a' + F + 'e'] = 0.5; T.twist = 0.95 * sd * k; T.lean = -0.1 * k; T.crouch = 0.14 * k; T['a' + O + 'x'] = -0.8; T['a' + O + 'z'] = 0.5; }
+        else { const k = Math.min(1, (u - 0.26) / 0.3), e2 = 1 - (1 - k) * (1 - k); T['a' + F + 'x'] = -1.5; T['a' + F + 'z'] = 1.5 - 2.1 * e2; T['a' + F + 'e'] = 0.05; T.twist = (0.95 - 2.0 * e2) * sd; T.lean = 0.35 * e2; T.crouch = 0.14; T['a' + O + 'x'] = -0.3; T['a' + O + 'z'] = 0.9; T['l' + O + 'x'] = -0.6 * e2; T['l' + F + 'x'] = 0.45 * e2; }
       } else if (fa.k === 'kick') {
         const p = Math.sin(Math.min(1, u * 1.6) * Math.PI), L = sd > 0 ? 'R' : 'L', O = sd > 0 ? 'L' : 'R';
         T.lean = -0.55 * p; T['l' + L + 'x'] = -1.6 * p; T['l' + L + 'k'] = 0.15; T['l' + O + 'k'] = 0.3 * p; T.aLz = T.aRz = 0.9 * p + 0.12; T.aLx = T.aRx = 0.3;
@@ -1687,6 +1834,11 @@ export class Sim {
         else { T.aLx = T.aRx = -1.55; T.aLe = T.aRe = 0; T.aLz = T.aRz = 0.08; T.lean = 0.35; T.lLx = -0.45; T.lRx = 0.45; }
       }
     }
+    // landing roll: tucked up, turning head over heels forward around the hips
+    if (a.rollT > 0) {
+      a.fflip = (1 - a.rollT / 0.5) * Math.PI * 2;
+      T.crouch = 0.45; T.lean = 0.4; T.lLx = T.lRx = -1.5; T.lLk = T.lRk = 2.1; T.aLx = T.aRx = -1.0; T.aLe = T.aRe = 1.5; T.aLz = T.aRz = 0.3; T.head = 0.5;
+    }
     if (this.phase === 'end' && this.winner === a.id) { T.aLx = -3.0 + Math.sin(t * 10) * 0.3; T.aRx = -3.0 + Math.cos(t * 10) * 0.3; T.aLz = T.aRz = 0.4; T.head = -0.3; }
   }
   updatePose(a, dt) {
@@ -1698,7 +1850,7 @@ export class Sim {
       computePose(a.P, a.Q, c.x, c.y - CTRL_FOOT, c.z, a.yaw + a.fspin, a.anim);
       if (a.fflip) {
         // backflip: turn the whole pose head over heels around the hips
-        const px = c.x, py = c.y - CTRL_FOOT + 0.95, pz = c.z;
+        const px = c.x, py = c.y - CTRL_FOOT + (a.rollT > 0 ? 0.5 : 0.95), pz = c.z;
         _fq.setFromAxisAngle(_fa.set(Math.cos(a.yaw), 0, -Math.sin(a.yaw)), a.fflip);
         for (let i = 0; i < NP; i++) {
           _fv.set(a.P[i * 3] - px, a.P[i * 3 + 1] - py, a.P[i * 3 + 2] - pz).applyQuaternion(_fq);
@@ -1948,8 +2100,9 @@ export class Sim {
     const tiles = this.brk.filter(e => e.floor);
     // races need their route intact: there the floor only breaks where something blows it up
     if (this.lobby || this.modeId === 'race' || !tiles.length) { this.decay = null; return; }
-    const m = this.map, ffa = this.modeId === 'ffa', c = m.center;
-    const keep = [...(ffa ? [] : m.spawns), ...(this.modeId === 'koth' ? m.hills : []), ...(this.modeId === 'race' ? m.cps : [])];
+    const m = this.map, ffa = this.modeId === 'ffa' || this.modeId === 'team', c = m.center;
+    const keep = [...(ffa ? [] : m.spawns), ...(this.modeId === 'koth' ? m.hills : []), ...(this.modeId === 'race' ? m.cps : []),
+      ...(this.modeId === 'flag' ? [...this.tb.bases.map(b => [...b, this.tb.r]), [...this.tb.flag, 2]] : [])];
     for (const e of tiles) {
       e.ord = Math.hypot(e.x - c[0], e.z - c[1]);
       const reach = Math.max(e.he[0], e.he[2]) + 1;
@@ -1967,7 +2120,7 @@ export class Sim {
       else if (this.t >= e.fallT) { this.crumbling.splice(i, 1); this.breakPiece(e); }
     }
     const D = this.decay; if (!D || this.playT < D.next) return;
-    const ffa = this.modeId === 'ffa';
+    const ffa = this.modeId === 'ffa' || this.modeId === 'team';
     const left = D.list.filter(e => !e.dead && !e.fallT);
     if (!left.length || (!ffa && left.length <= D.total * 0.5)) { this.decay = null; return; }
     if (!D.started) { D.started = true; this.announce('🧱 THE MAP IS CRUMBLING', 'Stay away from the edges!'); }
@@ -2069,7 +2222,8 @@ export class Sim {
       const ct = a.chg ? Math.min(1, a.chgT / (a.chg === 'throw' ? 1.1 : a.chg === 'push' ? 0.9 : a.chg === 'kick' ? 0.8 : 1)) : 0;
       dv.setUint8(o, Math.round(ct * 255)); o += 1;
       dv.setUint8(o, (a.fire > 0 ? 1 : 0) | (a.inHill ? 2 : 0) | (a.slideT > 0 ? 4 : 0) | (a.hang ? 8 : 0) | (a.shieldT > 0 ? 16 : 0) | (a.jetOn ? 32 : 0) | (a.frozen > 0 ? 64 : 0) | (a.blowOn ? 128 : 0)); o += 1;
-      dv.setUint8(o, (a.rageT > 0 ? 1 : 0) | (a.zom ? 2 : 0) | (a.id === this.bountyId ? 4 : 0) | (a.hideT > 0 ? 8 : 0)); o += 1;
+      dv.setUint8(o, (a.rageT > 0 ? 1 : 0) | (a.zom ? 2 : 0) | (a.id === this.bountyId ? 4 : 0) | (a.hideT > 0 ? 8 : 0) | (a.team === 0 ? 16 : a.team === 1 ? 32 : 0)
+        | (a.holding?.kind === 'o' && a.holding.o.type === 'flag' ? 64 : 0) | (a.stagT > 0 || a.teeter > 0.15 ? 128 : 0)); o += 1;
       for (let i = 0; i < NP; i++) {
         i16(a.P[i * 3] * 100); i16(a.P[i * 3 + 1] * 100); i16(a.P[i * 3 + 2] * 100);
         i16(a.Q[i * 4] * 32767); i16(a.Q[i * 4 + 1] * 32767); i16(a.Q[i * 4 + 2] * 32767); i16(a.Q[i * 4 + 3] * 32767);
@@ -2097,6 +2251,11 @@ export class Sim {
     if (this.modeId === 'potato') { h.bomb = this.bomb ? this.bombOwner : -1; h.bl = this.bombLeft; }
     if (this.modeId === 'bounty') h.bty = this.bountyId;
     if (this.modeId === 'infect') { h.zom = this.actors.filter(a => a.zom).map(a => a.id); h.hum = this.actors.filter(a => !a.zom && !a.out).length; h.inf = this.infStarted; }
+    if (this.teams) {
+      h.ts = this.tscore; h.tm = {}; for (const a of this.actors) h.tm[a.id] = a.team;
+      if (this.modeId === 'team') { h.tl = [0, 0]; for (const a of this.actors) if (!a.out && a.team >= 0) h.tl[a.team]++; }
+      if (this.modeId === 'flag') { const f = this.flagObj; h.fl = f && f.heldBy ? f.heldBy.id : -1; h.ft = f ? f.team : -1; }
+    }
     if (this.broken.length) h.brk = this.broken;
     if (this.ev) { const d = EVENTS[this.ev.k]; h.ev = d[0] + ' ' + d[1]; h.evL = this.ev.left; }
     return h;

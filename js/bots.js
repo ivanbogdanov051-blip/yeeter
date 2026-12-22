@@ -121,7 +121,7 @@ export function botThink(sim, a, dt) {
   if (sim.phase === 'intro') { sim.setInput(a.id, inp); return; }
   const p = a.ctrl.position, c = sim.map.center, m = sim.modeId;
   const inf = m === 'infect' && sim.infStarted;
-  const others = sim.actors.filter(o => o !== a && (o.state === 'stand' || o.state === 'rag') && !o.heldBy && !o.out && !(o.hideT > 0) && (!inf || o.zom !== a.zom));
+  const others = sim.actors.filter(o => o !== a && (o.state === 'stand' || o.state === 'rag') && !o.heldBy && !o.out && !(o.hideT > 0) && (!inf || o.zom !== a.zom) && !sim.ally(a, o));
   const pos = (o) => o.state === 'stand' ? o.ctrl.position : o.parts[1].position;
   const d2 = (q) => Math.hypot(q.x - p.x, q.z - p.z);
 
@@ -152,7 +152,7 @@ export function botThink(sim, a, dt) {
       ai.obj = ob;
     }
   }
-  const tgt = ai.target && others.includes(ai.target) ? ai.target : null;
+  let tgt = ai.target && others.includes(ai.target) ? ai.target : null;
   const aggro = L.aggro * (ai.persona === 'brawler' ? 1.3 : ai.persona === 'sneaky' ? 0.7 : 1);
   let goal = null, chase = true;
   if (m === 'koth') { const h = sim.hillPos(); goal = [h[0] + Math.sin(ai.weave) * 1.2, h[2] + Math.cos(ai.weave) * 1.2]; if (tgt && !tgt.inHill && d2(pos(tgt)) > 3) chase = false; }
@@ -166,6 +166,16 @@ export function botThink(sim, a, dt) {
     let zb = null, zd = 1e9;
     for (const o of others) { const dd = d2(pos(o)); if (dd < zd) { zd = dd; zb = o; } }
     if (zb && zd < 9 && !(zd < 2 && R() < aggro)) { const hp = pos(zb); goal = [p.x + (p.x - hp.x) * 2 + (c[0] - p.x) * 0.6, p.z + (p.z - hp.z) * 2 + (c[1] - p.z) * 0.6]; chase = false; }
+  } else if (m === 'flag' && sim.flagObj && !sim.flagObj.dead) {
+    // Flag Rush: loose flag, go get it; an enemy has it, chase them down; a teammate has it, knock away whoever's closest to them
+    const f = sim.flagObj, fp = f.body.position, h = f.heldBy;
+    if (!h) { goal = [fp.x, fp.z]; chase = !!(tgt && d2(pos(tgt)) < 2); if (!a.holding) ai.obj = f; }
+    else if (h.team !== a.team) { tgt = ai.target = h; }
+    else if (h !== a) {
+      let near = null, nd = 1e9; const hp = h.ctrl.position;
+      for (const o of others) { const q = pos(o), dd = Math.hypot(q.x - hp.x, q.z - hp.z); if (dd < nd) { nd = dd; near = o; } }
+      if (near && nd < 9) tgt = ai.target = near; else { goal = [hp.x, hp.z]; chase = false; }
+    }
   } else if (m === 'potato') {
     const holder = sim.bomb && sim.actorById(sim.bombOwner);
     if (holder && holder !== a && d2(pos(holder)) < 8) { const hp = pos(holder); goal = [p.x + (p.x - hp.x) * 2 + (c[0] - p.x) * 0.7, p.z + (p.z - hp.z) * 2 + (c[1] - p.z) * 0.7]; chase = false; }
@@ -229,6 +239,10 @@ export function botThink(sim, a, dt) {
     if (inf && a.zom && a.holding.kind === 'p' && !a.holding.a.zom) {
       // zombie: just hang on until they turn
       inp.mx = 0; inp.mz = 0;
+    } else if (a.holding.kind === 'o' && a.holding.o.type === 'flag') {
+      // got the flag: run it home (and keep hold of it)
+      const b = sim.basePos(a.team), l = Math.max(0.1, Math.hypot(b[0] - p.x, b[2] - p.z));
+      inp.mx = (b[0] - p.x) / l; inp.mz = (b[2] - p.z) / l; inp.yaw = Math.atan2(inp.mx, inp.mz);
     } else if (a.holding.kind === 'o' && a.holding.o.type === 'bomb') {
       if (tgt) {
         const q = pos(tgt), dd = d2(q), l = Math.max(0.1, dd);

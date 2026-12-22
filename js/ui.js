@@ -1,6 +1,6 @@
 // DOM UI: lobby panel (vote / shop / players), HUD, kill feed, popups, results.
 import { MAPS, VOTE_MAPS } from './maps.js';
-import { MODES, UPGRADES, MOVES, UP_COST, UP_MAX, F, upCost, ACC, ACC_SLOTS } from './config.js';
+import { MODES, UPGRADES, MOVES, UP_COST, UP_MAX, F, upCost, ACC, ACC_SLOTS, TEAM_COLORS, TEAM_NAMES } from './config.js';
 import { isTouch } from './input.js';
 import { iconSVG } from './icons.js';
 import { forgeAttack, FORGE_MAX, FORGE_ADDONS, FORGE_PARTS, PART_CATS, FORGE_TIERS, FORGE_KEYS, FORGE_SLOTS, FORGE_IDEAS, SELL_BACK, DEFAULT_KEYS, keyName, cleanLabel, defaultLabel } from './forge.js';
@@ -355,9 +355,17 @@ export class UI {
       info = !h.inf ? 'Infection starting…' : z.includes(me) ? `🧟 ZOMBIE · ${h.hum} humans left` : `🧍 SURVIVE · ${h.hum} humans left`;
       board = ids.sort((a, b) => (z.includes(a) - z.includes(b)) || h.sc[b] - h.sc[a]).map(id => [id, z.includes(id) ? '🧟' : '🧍']);
     }
+    if (md?.team) {
+      // Red vs Blue: the score (or who's left) and which side you're on
+      const t = h.tm?.[me] ?? -1, ts = h.ts || [0, 0], side = t >= 0 ? ` · you're ${TEAM_NAMES[t]}` : '';
+      info = h.mode === 'team' ? `🔴 ${h.tl?.[0] ?? 0} left · ${h.tl?.[1] ?? 0} left 🔵${side}` : `🔴 ${ts[0]} – ${ts[1]} 🔵 · first to ${md.goal}${side}`;
+      if (h.mode === 'flag' && h.fl === me) info = '🚩 RUN IT HOME! · ' + info;
+      board = ids.sort((a, b) => h.sc[b] - h.sc[a]).map(id => [id, Math.floor(h.sc[id])]);
+    }
     if (h.mode === 'potato') info = h.bomb >= 0 ? `${h.bomb === me ? 'YOU' : client.name(h.bomb)} · ${Math.max(0, h.bl).toFixed(1)}s` : 'Bomb incoming';
     $('info').textContent = info;
-    $('board').innerHTML = board.slice(0, 5).map(([id, s]) => `<span class="b ${id === me ? 'me' : ''}"><i style="background:${col(id)}"></i>${nm(id)} <b>${s}</b></span>`).join('');
+    const bc = md?.team ? (id) => TEAM_COLORS[h.tm?.[id]] || '#fff' : col;
+    $('board').innerHTML = board.slice(0, 5).map(([id, s]) => `<span class="b ${id === me ? 'me' : ''}"><i style="background:${bc(id)}"></i>${nm(id)} <b>${s}</b></span>`).join('');
     if (h.mode === 'potato' && h.bomb === me && h.bl < 4) $('info').style.color = '#ff5e3a'; else $('info').style.color = '';
   }
   frame(client, dt) {
@@ -418,8 +426,9 @@ export class UI {
   results(m, myId) {
     if (this.app.attract) return;
     const medal = ['🥇', '🥈', '🥉'];
-    $('resTitle').textContent = `${m.rows[0] ? m.rows[0].name : 'Nobody'} wins!`;
-    $('resRows').innerHTML = m.rows.map(r => `<div class="rr ${r.id === myId ? 'me' : ''}"><span class="pl">${medal[r.place - 1] || '#' + r.place}</span><span class="who"><b><i style="background:${esc(r.color)}"></i>${esc(r.name)}${r.bot ? ' 🤖' : ''}</b>${r.notes.map(n => `<small>⭐ ${esc(n)}</small>`).join('')}</span><span class="earn">+$${r.earn}</span></div>`).join('');
+    const teams = m.team != null;
+    $('resTitle').textContent = teams ? (m.team >= 0 ? `${m.team ? '🔵' : '🔴'} ${TEAM_NAMES[m.team]} team wins!` : "🤝 It's a draw!") : `${m.rows[0] ? m.rows[0].name : 'Nobody'} wins!`;
+    $('resRows').innerHTML = m.rows.map(r => `<div class="rr ${r.id === myId ? 'me' : ''}"><span class="pl">${teams ? (r.team === m.team ? '🏆' : '·') : medal[r.place - 1] || '#' + r.place}</span><span class="who"><b><i style="background:${esc(teams ? TEAM_COLORS[r.team] || r.color : r.color)}"></i>${esc(r.name)}${r.bot ? ' 🤖' : ''}</b>${r.notes.map(n => `<small>⭐ ${esc(n)}</small>`).join('')}</span><span class="earn">+$${r.earn}</span></div>`).join('');
     $('results').classList.remove('hidden');
     if (document.pointerLockElement) document.exitPointerLock();
   }

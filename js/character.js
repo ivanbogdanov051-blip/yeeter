@@ -231,7 +231,9 @@ function buildAcc(v, acc) {
     if (o.side) p.side = THREE.DoubleSide;
     if (o.op != null) { p.transparent = true; p.opacity = o.op; p.depthWrite = false; }
     const mat = new Mat(p); v.accMats.push(mat); v.accGeos.push(geo);
-    const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = !o.noShadow;
+    // tiny bits (buttons, gems, eyes, see-through or glowing parts) cost a shadow draw each but their shadow is invisible
+    if (!geo.boundingSphere) geo.computeBoundingSphere();
+    const m = new THREE.Mesh(geo, mat); m.position.set(x, y, z); m.castShadow = !o.noShadow && !o.basic && o.op == null && geo.boundingSphere.radius > 0.09;
     parent.add(m); return m;
   };
   const grp = (parent, x = 0, y = 0, z = 0) => { const g = new THREE.Group(); g.position.set(x, y, z); parent.add(g); return g; };

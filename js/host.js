@@ -242,21 +242,30 @@ export class Server {
     const rows = [];
     const powers = rank.map(id => this.players.get(id)).filter(Boolean).map(power);
     const minP = Math.min(...powers);
+    // team modes: everyone on the winning team wins (a draw pays both teams the same)
+    const sim = this.sim, wt = sim.teams ? sim.winTeam : null;
     rank.forEach((id, i) => {
       const p = this.players.get(id); if (!p) return;
       let m = PLACE_MONEY[i] ?? 100;
       const notes = this.notes[id] || [];
-      if (i === 0) {
+      const team = sim.teams ? (sim.actorById(id)?.team ?? -1) : -1;
+      if (wt != null) {
+        m = wt < 0 ? 200 : team === wt ? 300 : 130;
+        if (team === wt) { p.wins++; notes.push('Team win'); }
+        const sc = Math.floor(sim.actorById(id)?.score || 0);
+        if (sc > 0) { const b = Math.min(200, sc * 20); m += b; notes.push(`${sim.modeId === 'flag' ? 'Team play' : 'Knockouts'} +$${b}`); }
+      } else if (i === 0) {
         p.wins++;
         if (rank.length > 2 && power(p) === minP && powers.some(x => x > minP)) { m += 250; notes.push('Underdog win +$250'); }
         // beat stronger players: bonus for each stronger player finishing below you
       }
       let beat = 0;
-      for (let j = i + 1; j < rank.length; j++) { const o = this.players.get(rank[j]); if (o && power(o) > power(p) * 1.2) beat += Math.round((power(o) - power(p)) * 0.25); }
+      if (wt == null) for (let j = i + 1; j < rank.length; j++) { const o = this.players.get(rank[j]); if (o && power(o) > power(p) * 1.2) beat += Math.round((power(o) - power(p)) * 0.25); }
       if (beat > 0) { beat = Math.min(beat, 600); m += beat; notes.push(`Outplaced stronger players +$${beat}`); }
       p.money += m;
-      rows.push({ id, name: p.name, color: p.color, place: i + 1, earn: m + (this.earn[id] || 0), notes, money: p.money, bot: p.bot });
+      rows.push({ id, name: p.name, color: p.color, place: i + 1, earn: m + (this.earn[id] || 0), notes, money: p.money, bot: p.bot, team });
     });
+    this.resultTeam = wt;
     this.dirty = true;
     this.resultsAt = this.sim.t + 2.2;
     this.pendingResults = rows;
@@ -291,7 +300,7 @@ export class Server {
       if (sim.tick % 60 === 0) this.dirty = true;
     }
     if (this.phase === 'round' && this.pendingResults && sim.t >= this.resultsAt) {
-      this.broadcast({ t: 'results', rows: this.pendingResults, map: sim.mapId, mode: sim.modeId });
+      this.broadcast({ t: 'results', rows: this.pendingResults, map: sim.mapId, mode: sim.modeId, team: this.resultTeam ?? null });
       this.pendingResults = null; this.phase = 'results'; this.timer = 9;
     }
     if (this.phase === 'results') { this.timer -= TICK; if (this.timer <= 0) { this.loadLobby(); return; } }
