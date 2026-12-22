@@ -8,6 +8,7 @@ import { Server } from './host.js';
 import { HostNet, ClientNet, makeCode } from './net.js';
 import { COLORS, cleanAcc } from './config.js';
 import { VOTE_MAPS } from './maps.js';
+import { installIcons } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -16,6 +17,7 @@ const store = {
 };
 const settings = Object.assign({ quality: autoQuality(), sens: 1, fov: 72, vol: 0.7, shake: 1, invert: false, toggleGrab: isTouch, fps: false }, store.get('settings', {}));
 
+installIcons(); // every emoji the game shows becomes its own icon art
 const app = { settings, remote: false, send: () => { }, client: null, server: null, net: null, attract: false, firstLobby: true };
 app.engine = new Engine($('c'), settings.quality);
 app.engine.baseFov = settings.fov;

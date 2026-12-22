@@ -2,9 +2,7 @@
 import { MAPS, VOTE_MAPS } from './maps.js';
 import { MODES, UPGRADES, MOVES, UP_COST, UP_MAX, F, upCost, ACC, ACC_SLOTS } from './config.js';
 import { isTouch } from './input.js';
-import { forgeAttack, describeForge, forgeExtras, FORGE_MAX, FORGE_ADDONS, FORGE_GROUPS, FORGE_TIERS, FORGE_KEYS, FORGE_SLOTS, SELL_BACK, DEFAULT_KEYS, keyName, cleanLabel, defaultLabel } from './forge.js';
-const FORGE_IDEAS = ['chargeable sword swing', 'sword swing that makes lightning', 'teleport punch', 'passive sword: my pushes are swings', 'homing sword throw with lightning', '5 lightning', '3 clones ice punch', 'explosive boomerang', 'orbiting fire swords', 'ice mines x3',
-  'homing fireball x3', 'giant hammer slam', 'fire tornado', 'meteor rain', 'banana decoy', 'poison dagger throw', 'shuriken spread', 'frying pan bonk'];
+import { forgeAttack, FORGE_MAX, FORGE_ADDONS, FORGE_GROUPS, FORGE_TIERS, FORGE_KEYS, FORGE_SLOTS, FORGE_IDEAS, SELL_BACK, DEFAULT_KEYS, keyName, cleanLabel, defaultLabel } from './forge.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -68,7 +66,7 @@ export class UI {
       const ff = fsl[+b.dataset.slot]; b.classList.toggle('on', !!ff && !ff.passive);
       if (ff) { b.textContent = ff.label || '⭐'; b.style.borderColor = ff.color; b.title = ff.name; }
     }
-    this.app.input.forgeKeys = [0, 1, 2].map(i => fsl[i] && !fsl[i].passive ? fsl[i].key : null);
+    this.app.input.forgeKeys = [...Array(FORGE_SLOTS).keys()].map(i => fsl[i] && !fsl[i].passive ? fsl[i].key : null);
     this.renderFBar(fsl);
     if (this.panelOpen) this.renderPanel();
     const isHost = !!me?.host;
@@ -102,7 +100,7 @@ export class UI {
     // the Attack Forge gets its own banner at the top of the shop instead of hiding at the end of the moves
     const nOwn = (me?.forges || []).filter(Boolean).length, fb = $('forgeBanner');
     fb.className = 'fbanner' + (this.sel === 'forge' ? ' on' : '') + (nOwn < FORGE_SLOTS && shopOpen && money >= 450 ? ' ready' : '');
-    fb.innerHTML = `<span class="ic">⭐</span><span class="t"><b>Attack Forge</b><small>${nOwn ? esc(me.forges.filter(Boolean).map(x => x.name).join(' · ')) : 'Make up to 3 attacks of your own'}</small></span><span class="cost">${nOwn}/${FORGE_SLOTS}</span>`;
+    fb.innerHTML = `<span class="ic">⭐</span><span class="t"><b>Attack Forge</b><small>${nOwn ? esc(me.forges.filter(Boolean).map(x => x.name).join(' · ')) : 'Make up to 5 attacks of your own'}</small></span><span class="cost">${nOwn}/${FORGE_SLOTS}</span>`;
     fb.onclick = () => { if (this.sel !== 'forge') { this.sel = 'forge'; this.app.sfx.play('click'); this.renderPanel(); } $('forgeIn')?.focus(); };
     $('moves').innerHTML = Object.keys(MOVES).map(k => {
       const d = MOVES[k], own = me?.moves.includes(k);
@@ -117,16 +115,16 @@ export class UI {
     $('plist').innerHTML = m.players.map(p => `<div class="pl ${p.id === this.myId ? 'me' : ''}"><span class="dot" style="background:${esc(p.color)}"></span><span class="nm">${esc(p.name)}${p.host ? ' 👑' : ''}${p.bot ? ' 🤖' : ''}<small>${p.wins} wins · ${p.kos} KOs · power ${p.power}</small></span><span class="m">$${p.money}</span></div>`).join('');
     $('autoT').textContent = m.phase === 'lobby' && m.auto > 0 ? `Next round in ${Math.ceil(m.auto)}s` : m.phase === 'lobby' ? (me?.host ? 'Vote, then press Start' : 'Waiting for host…') : 'Voting for the next round';
   }
-  // the Attack Forge: your (up to 3) attacks as slots you can sell or re-key, and the editor for a new one.
+  // the Attack Forge: your (up to 5) attacks as slots you can sell or re-key, and the editor for a new one.
   // The editor is built once and then only updated, so lobby refreshes don't wipe what you're typing.
   renderForge(me, money, shopOpen) {
-    const box = $('shopInfo'), fsl = me?.forges || [null, null, null], again = () => this.renderForge(this.me, this.me?.money ?? 0, this.lob?.phase !== 'round');
+    const box = $('shopInfo'), fsl = me?.forges || Array(FORGE_SLOTS).fill(null), again = () => this.renderForge(this.me, this.me?.money ?? 0, this.lob?.phase !== 'round');
     if (!box.querySelector('#forgeIn')) {
       box.innerHTML = `<div class="fhead"><span class="ic">⭐</span><div><b>Attack Forge</b><p>Make up to ${FORGE_SLOTS} attacks, each on its own key. Stronger ones cost more; sell one to make room.</p></div></div>
         <div id="fslots" class="fslots"></div>
         <div id="fedit">
         <textarea id="forgeIn" maxlength="${FORGE_MAX}" rows="2" placeholder="e.g. chargeable sword swing that makes lightning"></textarea>
-        <div class="fideas">${FORGE_IDEAS.map(t => `<button data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+        <div class="fideas" id="fIdeas"></div>
         <div class="faddons"><div><small>Strength</small>${FORGE_TIERS.map((t, i) => `<button data-lvl="${i + 1}">${t.icon} ${t.n}</button>`).join('')}</div>
         ${FORGE_GROUPS.map(([g, l]) => `<div><small>${l}</small>${FORGE_ADDONS.filter(o => o.g === g).map(o => `<button data-k="${o.k}" data-v="${o.v}">${o.icon} ${esc(o.label)}</button>`).join('')}</div>`).join('')}</div>
         <div class="fbind">${isTouch ? '' : '<label>Key <select id="fKey"></select></label>'}<label>Button name <input id="fLbl" maxlength="3" autocomplete="off"></label></div>
@@ -135,7 +133,16 @@ export class UI {
       const inp = $('forgeIn'); inp.value = this.forgeText || '';
       inp.oninput = () => { this.forgeText = inp.value; again(); };
       for (const el of box.querySelectorAll('textarea, input, select')) el.addEventListener('keydown', (e) => e.stopPropagation());
-      for (const bt of box.querySelectorAll('.fideas button')) bt.onclick = () => { inp.value = this.forgeText = bt.dataset.t; again(); };
+      const ideas = () => {
+        // 10 of the 500 ideas at a time; the dice button deals 10 new ones
+        const pool = FORGE_IDEAS.slice(), pickN = [];
+        while (pickN.length < 10 && pool.length) pickN.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]);
+        const el = $('fIdeas');
+        el.innerHTML = pickN.map(t => `<button data-t="${esc(t)}">${esc(t)}</button>`).join('') + `<button class="more" title="Show 10 other ideas (${FORGE_IDEAS.length} in all)">🎲 More ideas</button>`;
+        for (const bt of el.querySelectorAll('button[data-t]')) bt.onclick = () => { inp.value = this.forgeText = bt.dataset.t; again(); };
+        el.querySelector('.more').onclick = () => { this.app.sfx.play('click'); ideas(); };
+      };
+      ideas();
       for (const bt of box.querySelectorAll('[data-lvl]')) bt.onclick = () => { this.flvl = +bt.dataset.lvl; this.app.sfx.play('click'); again(); };
       // option chips add (or take back) a phrase the keyword reader understands; one per group, but Power ones stack
       for (const bt of box.querySelectorAll('.faddons button[data-k]')) bt.onclick = () => {
@@ -186,15 +193,14 @@ export class UI {
     if ($('fKey')) { const sel = $('fKey'), html = keyOpts(this.fslot, key); if (sel.dataset.h !== html) { sel.innerHTML = html; sel.dataset.h = html; } sel.value = key; }
     $('fLbl').placeholder = ff ? defaultLabel(ff.name) : 'ABC';
     const line = (x) => { const r = x.shape === 'beam' || x.shape === 'dash' || x.shape === 'projectile' ? x.range : x.radius;
-      return `<b>${x.icon} ${esc(x.name)} <em class="price">$${x.price}</em></b><span>${esc(SHAPE_SHORT[x.shape] || x.shape)} · ${esc(describeForge(x)[1])}</span>`
-        + `<span class="chips"><i>💥 ${x.power}</i><i>📏 ${r} m</i><i>⏱ ${x.cd} s</i></span>`
-        + (forgeExtras(x).length ? `<span class="chips xtra">${forgeExtras(x).map(e => `<i>${e.icon} ${esc(e.label)}</i>`).join('')}</span>` : ''); };
+      return `<b>${x.icon} ${esc(x.name)} <em class="price">$${x.price}</em></b>`
+        + `<span class="chips"><i>💥 ${x.power}</i><i>📏 ${r} m</i><i>⏱ ${x.cd} s</i></span>`; };
     $('forgePrev').innerHTML = ff ? line(ff) + (ff.guessed ? '<span class="dim">No keywords found, so it picked for you.</span>' : '') : '<span class="dim">Your attack shows up here.</span>';
     for (const bt of box.querySelectorAll('.faddons button[data-k]')) bt.classList.toggle('on', !!ff && String(ff[bt.dataset.k]) === bt.dataset.v && (bt.dataset.k !== 'anim' || ff.animSet));
     const lbl = this.flabel || (ff ? defaultLabel(ff.name) : '');
     $('forgeUse').textContent = !ff ? '' : ff.passive ? 'Passive: it goes off when you push (no key needed)' : 'Use: ' + (isTouch ? `tap the "${lbl}" button` : 'press ' + keyName(key)) + (ff.chg ? ' (hold to charge, let go to fire)' : '');
     $('fedit').classList.toggle('full', full);
-    const why = full ? 'All 3 slots are full: sell one first' : !shopOpen ? 'Shop opens after the round' : !ff ? 'Describe it first' : money < ff.price ? `Need $${ff.price - money} more` : '';
+    const why = full ? `All ${FORGE_SLOTS} slots are full: sell one first` : !shopOpen ? 'Shop opens after the round' : !ff ? 'Describe it first' : money < ff.price ? `Need $${ff.price - money} more` : '';
     const bb = $('forgeBuy'); bb.disabled = !!why; bb.textContent = why || `Forge it into slot ${this.fslot + 1}! $${ff.price}`;
     this.fkeyNow = key;
   }
@@ -217,7 +223,7 @@ export class UI {
   }
   fbarTick(ends) {
     const now = performance.now() / 1000;
-    for (let i = 0; i < 3; i++) {
+    for (let i = 0; i < FORGE_SLOTS; i++) {
       const left = Math.max(0, (ends[i] || 0) - now), cd = left > 0.05, cur = this.fcdOn?.[i];
       const f = this.me?.forges?.[i], el = $('fbar')?.querySelector(`[data-s="${i}"] i`);
       if (el && f) el.style.width = (cd ? left / f.cd * 100 : 0) + '%';

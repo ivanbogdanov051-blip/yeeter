@@ -95,7 +95,7 @@ export class Client {
     this.fx = new FX(this.scene, engine.q);
     this.views = new Map(); this.objViews = new Map();
     this.snaps = []; this.fxq = []; this.off = null; this.delay = app.remote ? 0.11 : 0.025;
-    this.myId = -1; this.fcdEnd = [0, 0, 0]; this.players = new Map(); this.lobby = null; this.hud = null;
+    this.myId = -1; this.fcdEnd = [0, 0, 0, 0, 0]; this.players = new Map(); this.lobby = null; this.hud = null;
     this.camT = new THREE.Vector3(0, 2, 0); this.shake = 0; this.spectate = null;
     this.fpB = 0; this.fpPos = new THREE.Vector3(); this.bobPh = 0; this.landDip = 0; this.fpGround = true; this.fpVy = 0; this.camDist = 6; this.canGrab = false;
     this.texts = []; this.vstate = new Map();

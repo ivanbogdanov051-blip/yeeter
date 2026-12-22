@@ -39,8 +39,8 @@ The host picks one (or Random): **Free For All**, **King of the Hill**, **Race**
 - **🎯 Bounty Brawl:** everyone respawns. Knocking someone off scores 1 point, the leader carries a bounty worth 3, and falling off on your own costs 1. First to 15, or the most points when time runs out.
 - **🧟 Infection:** one or two players start as zombies. A zombie that holds a human for 1.3 s turns them, so mash Space to break free, or have a friend knock the zombie off you. Falling off also turns you. Humans who survive the 2 minutes win.
 
-## Attack Forge: your 3 attacks
-The shop has no ready-made attack moves any more. Instead you make up to **3 attacks of your own**. Describe one, for example "fire sword swing combo 5", "5 lightning", "3 clones ice punch" or "take a sword and throw it, it homes in and explodes with lightning". The shop shows exactly what you'll get and what it costs before you pay.
+## Attack Forge: your 5 attacks
+The shop has no ready-made attack moves any more. Instead you make up to **5 attacks of your own**. Describe one (or tap one of the 500 ideas; the dice button deals 10 new ones), for example "fire sword swing combo 5", "5 lightning", "3 clones ice punch" or "take a sword and throw it, it homes in and explodes with lightning". The shop shows exactly what you'll get and what it costs before you pay.
 - **Price by strength:** pick Weak, Normal, Strong or Max. Stronger hits cost more, and so does each extra (homing, clones, a combo, teleport and so on). A plain Weak fireball is $450. A Max homing exploding sword with lightning is about $3500.
 - **Your own key:** each attack gets a key you choose: Q, F, G, T, X, Z, H, J, K, L, U, I, O, P, Y, N, M or 1–0. Keys the game already uses (WASD, Space, E, R, C, V, Tab) can't be picked, and two attacks can't share one. The bar at the bottom of the screen shows your attacks, their keys and their cooldowns.
 - **Phone buttons:** give each attack a button name of up to 3 letters. If you name your "fire sword swing combo 5" **S**, its button says S. Each attack has its own button, which dims while it cools down.
@@ -83,7 +83,7 @@ Pick a hat, face, back item and aura in the main menu, or anytime from the **Sty
 | Hang on a ledge | jump at it, hold grab | hold ✊ |
 | Climb up / wall-jump | Space (while hanging / next to a wall in the air) | ⤒ |
 | Double jump / Ground pound / Glider | Space twice / C in the air / hold Space (after buying) | ⤒ / ⤓ |
-| Your 3 forged attacks | the keys you picked (Q, F, G by default) | buttons named by you |
+| Your 5 forged attacks | the keys you picked (Q, F, G, T, X by default) | buttons named by you |
 | 1st / 3rd person | V | 👁 |
 | Shop & vote | Tab | ☰ |
 

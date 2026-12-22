@@ -57,7 +57,7 @@ export class Server {
     this.dirty = true;
   }
   makeInfo(id, name, color, bot) {
-    return { id, name, color, bot, money: START_MONEY, up: { str: 0, spd: 0, jmp: 0, bal: 0, grip: 0, chg: 0, wt: 0 }, moves: [], forges: [null, null, null], spent: 0, wins: 0, kos: 0, vMap: null, vMode: null };
+    return { id, name, color, bot, money: START_MONEY, up: { str: 0, spd: 0, jmp: 0, bal: 0, grip: 0, chg: 0, wt: 0 }, moves: [], forges: Array(FORGE_SLOTS).fill(null), spent: 0, wins: 0, kos: 0, vMap: null, vMode: null };
   }
   addBot() {
     if (this.players.size >= MAX_PLAYERS) return;
@@ -110,7 +110,7 @@ export class Server {
   buy(p, item, m = {}) {
     if (this.phase === 'round' && !this.sim.lobby) return;
     if (item === 'forge') {
-      // the Attack Forge: your description becomes one of your (up to 3) attacks, priced by how strong it is
+      // the Attack Forge: your description becomes one of your (up to 5) attacks, priced by how strong it is
       const slot = m.slot | 0; if (slot < 0 || slot >= FORGE_SLOTS || p.forges[slot]) return;
       const t = cleanForgeText(p.bot ? BOT_FORGE[Math.floor(Math.random() * BOT_FORGE.length)] : m.text);
       if (t.length < 2) return;

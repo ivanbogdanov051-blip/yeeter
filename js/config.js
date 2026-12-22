@@ -17,9 +17,9 @@ export const F = {
 export const CHG_KIND = { throw: 0, push: 1, kick: 2, clap: 3 };
 
 // input buttons
-export const B = { JUMP: 1, GRAB: 2, ACT: 4, DASH: 8, KICK: 16, CLAP: 32, POUND: 64, HOOK: 128, UPPER: 256, BLINK: 512, TNT: 1024, SHIELD: 2048, JET: 4096, FREEZE: 8192, BLOW: 16384, FORGE: 32768, F1: 65536, F2: 131072 };
-// the buttons for your three forged attacks (slot 1, 2, 3)
-export const FORGE_BITS = [B.FORGE, B.F1, B.F2];
+export const B = { JUMP: 1, GRAB: 2, ACT: 4, DASH: 8, KICK: 16, CLAP: 32, POUND: 64, HOOK: 128, UPPER: 256, BLINK: 512, TNT: 1024, SHIELD: 2048, JET: 4096, FREEZE: 8192, BLOW: 16384, FORGE: 32768, F1: 65536, F2: 131072, F3: 262144, F4: 524288 };
+// the buttons for your five forged attacks (slot 1 to 5)
+export const FORGE_BITS = [B.FORGE, B.F1, B.F2, B.F3, B.F4];
 
 export const COLORS = ['#ff4757', '#ff9f1a', '#ffd32a', '#7bed9f', '#2ed573', '#1e90ff', '#70a1ff',
   '#a55eea', '#ff6bcb', '#f8f8f8', '#57606f', '#e17055', '#00cec9', '#fd79a8'];

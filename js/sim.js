@@ -385,7 +385,7 @@ export class Sim {
         const p = a.ctrl.position; this.fx('slide', p.x, p.y - CTRL_FOOT, p.z);
       }
     }
-    // your forged attacks (up to 3, each on its own key): tap to use, or hold a chargeable one and let go
+    // your forged attacks (up to 5, each on its own key): tap to use, or hold a chargeable one and let go
     const fs = a.info.forges || [];
     if (a.fchg) {
       const fc = a.fchg, ff = fs[fc.i]; fc.t += dt;

@@ -12,7 +12,7 @@ export class Input {
     this.look = { id: null, x: 0, y: 0 };
     this.touchB = 0; this.grabToggle = false;
     this.enabled = false;
-    this.forgeKeys = [null, null, null]; // the keys your forged attacks are on (set from the shop)
+    this.forgeKeys = [null, null, null, null, null]; // the keys your forged attacks are on (set from the shop)
     this.onToggleView = null; this.onPanel = null; this.onSpectate = null;
     addEventListener('keydown', (e) => this.key(e, true));
     addEventListener('keyup', (e) => this.key(e, false));
@@ -56,7 +56,7 @@ export class Input {
     if (this.s.toggleGrab ? this.grabToggle : grabHeld) b |= B.GRAB;
     if ((this.mouse & 2) || K.has('KeyR')) b |= B.ACT;
     if (K.has('KeyC') || K.has('ControlLeft')) b |= B.POUND;
-    for (let i = 0; i < 3; i++) if (this.forgeKeys[i] && K.has(this.forgeKeys[i])) b |= FORGE_BITS[i];
+    for (let i = 0; i < FORGE_BITS.length; i++) if (this.forgeKeys[i] && K.has(this.forgeKeys[i])) b |= FORGE_BITS[i];
     return b;
   }
   // returns world-space move vector
