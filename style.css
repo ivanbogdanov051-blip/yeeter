@@ -296,3 +296,4 @@ body.touch #feed { top: max(140px, calc(var(--safe-t) + 130px)); }
 .tb.mini .gi { width: 22px; height: 22px; }
 .wtext .gi { width: 1.1em; height: 1.1em; }
 .forgebox .fideas button.more { background: rgba(255,210,63,.22); font-weight: 800; }
+.style .slot button .gi { width: 28px; height: 28px; vertical-align: middle; }

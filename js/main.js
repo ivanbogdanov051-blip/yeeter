@@ -33,8 +33,11 @@ $('name').value = store.get('name', '');
 function renderSwatches() {
   $('swatches').innerHTML = COLORS.map(c => `<button style="background:${c}" data-c="${c}" class="${c === myColor ? 'on' : ''}" aria-label="color ${c}"></button>`).join('') +
     `<input type="color" id="customColor" value="${/^#[0-9a-f]{6}$/i.test(myColor) ? myColor : '#ff5e3a'}" title="Custom color">`;
-  for (const b of $('swatches').querySelectorAll('button')) b.onclick = () => { myColor = b.dataset.c; store.set('color', myColor); renderSwatches();
-// accessories: saved locally, shown in the menu and the Style tab, and sent to the host when changed in-game
+  for (const b of $('swatches').querySelectorAll('button')) b.onclick = () => { myColor = b.dataset.c; store.set('color', myColor); renderSwatches(); app.sfx.unlock(); app.sfx.play('click'); };
+  $('customColor').oninput = (e) => { myColor = e.target.value; store.set('color', myColor); for (const b of $('swatches').querySelectorAll('button')) b.classList.remove('on'); };
+}
+renderSwatches();
+// accessories: all free. Saved locally, picked in the menu or the Style tab, and sent to the host when changed in-game
 app.acc = cleanAcc(store.get('acc', {}));
 app.setAcc = (slot, k) => {
   app.acc = cleanAcc({ ...app.acc, [slot]: k }); store.set('acc', app.acc);
@@ -42,10 +45,7 @@ app.setAcc = (slot, k) => {
   if (app.client && !app.attract) app.send({ t: 'style', acc: app.acc });
 };
 function renderMenuStyle() { renderStyle($('menuStyle'), app.acc, (slot, k) => { app.setAcc(slot, k); app.sfx.unlock(); app.sfx.play('click'); }); }
-renderMenuStyle(); app.sfx.unlock(); app.sfx.play('click'); };
-  $('customColor').oninput = (e) => { myColor = e.target.value; store.set('color', myColor); for (const b of $('swatches').querySelectorAll('button')) b.classList.remove('on'); };
-}
-renderSwatches();
+renderMenuStyle();
 const playerName = () => { const n = $('name').value.trim().slice(0, 16) || 'Player' + Math.floor(Math.random() * 900 + 100); store.set('name', $('name').value.trim()); return n; };
 const hashCode = location.hash.replace('#', '').toUpperCase();
 if (/^[A-Z0-9]{5}$/.test(hashCode)) { $('code').value = hashCode; $('menuMsg').textContent = 'You were invited! Pick a name & color, then press Join.'; }

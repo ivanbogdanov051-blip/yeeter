@@ -12,6 +12,9 @@ const T = (d, c, w = 5) => L(d, w + 5, OL) + L(d, w, c); // an outlined tube (so
 const H = (d, o = 0.55) => `<path d="${d}" fill="#fff" opacity="${o}"/>`; // a shine
 const D = (x, y, r = 2.6, c = OL) => `<circle cx="${x}" cy="${y}" r="${r}" fill="${c}"/>`;
 const G = (tr, s) => `<g transform="${tr}">${s}</g>`;
+// a chunky 3D edge under a flat symbol: a darkened copy a little lower, like a game button
+const Z = (s, dy = 3.4) => G('translate(32 30.4) scale(.95) translate(-32 -32)', `<g transform="translate(0 ${dy})" filter="url(#gg-dk)">${s}</g>` + s);
+const mix = (a, b, t) => { const p = (h) => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16)); const x = p(a), y = p(b); return '#' + x.map((v, i) => Math.round(v + (y[i] - v) * t).toString(16).padStart(2, '0')).join(''); };
 const X = (x, y, s, txt, c = '#fff', sz = 20) => `<text x="${x}" y="${y}" font-size="${sz}" font-weight="900" font-family="'Lilita One',system-ui,sans-serif" text-anchor="middle" fill="${c}" stroke="${OL}" stroke-width="${s}" paint-order="stroke" stroke-linejoin="round">${txt}</text>`;
 // a round shine on the upper left of a ball
 const S = (x, y, r) => `<path d="M${(x - r * 0.62).toFixed(1)} ${(y + r * 0.05).toFixed(1)}A${(r * 0.65).toFixed(1)} ${(r * 0.65).toFixed(1)} 0 0 1 ${(x - r * 0.05).toFixed(1)} ${(y - r * 0.62).toFixed(1)}" fill="none" stroke="#fff" stroke-width="${(r * 0.17).toFixed(1)}" stroke-linecap="round" opacity=".6"/>`;
@@ -32,8 +35,12 @@ const face = (inner = '', g = 'face') => C(g, 32, 34, 25) + S(32, 34, 25) + inne
 const eyes = (y = 30, r = 3.4) => E(OL, 24, y, r * 0.82, r, 0) + E(OL, 40, y, r * 0.82, r, 0) + D(23, y - 1.4, 1.1, '#fff') + D(39, y - 1.4, 1.1, '#fff');
 const smile = L('M21 41q11 9 22 0', 3);
 // a chunky little brawler (the game's ragdolls): limbs are tubes, the head a ball
-const SHIRT = '#3fa9ff', PANTS = '#2b4c9e';
-const guy = (o) => T(o.legs, PANTS, 6.5) + T(o.body, SHIRT, 12) + T(o.arms, SHIRT, 5.5) + C('skin', o.hx, o.hy, 7.5) + S(o.hx, o.hy, 7.5);
+const SHIRT = '#3fa9ff', ARMS = '#2a84d6', PANTS = '#2b4c9e';
+// a boxy head like the game's ragdolls: white eyes, black pupils, a little mouth
+const head = (x, y, c = '#6cc4ff', sz = 8) => R(c, x - sz, y - sz, sz * 2, sz * 2, sz * 0.45) + H(`M${x - sz + 2.5} ${y - sz + 2.5}h${sz}v${(sz * 0.3).toFixed(1)}h-${sz}z`, 0.45)
+  + R('#fff', x - sz * 0.72, y - sz * 0.42, sz * 0.62, sz * 0.7, 1.2, 0) + R('#fff', x + sz * 0.1, y - sz * 0.42, sz * 0.62, sz * 0.7, 1.2, 0)
+  + D(x - sz * 0.38, y - sz * 0.02, sz * 0.2) + D(x + sz * 0.44, y - sz * 0.02, sz * 0.2) + L(`M${x - sz * 0.3} ${y + sz * 0.52}h${sz * 0.6}`, 1.6);
+const guy = (o) => T(o.legs, PANTS, 6.5) + T(o.body, SHIRT, 12) + T(o.arms, ARMS, 5.5) + head(o.hx, o.hy);
 
 // gradients: [top, bottom] linear, or [inner, middle, outer] radial (r)
 const GRAD = {
@@ -50,9 +57,10 @@ function defs() {
   let s = '';
   for (const [k, v] of Object.entries(GRAD)) {
     if (v[3] === 'r') s += `<radialGradient id="gg-${k}" cx=".38" cy="${k === 'fire' ? '.8' : '.32'}" r=".78"><stop offset="0" stop-color="${v[0]}"/><stop offset=".5" stop-color="${v[1]}"/><stop offset="1" stop-color="${v[2]}"/></radialGradient>`;
-    else s += `<linearGradient id="gg-${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${v[0]}"/><stop offset="1" stop-color="${v[1]}"/></linearGradient>`;
+    else s += `<linearGradient id="gg-${k}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${mix(v[0], '#ffffff', 0.35)}"/><stop offset=".42" stop-color="${v[0]}"/><stop offset="1" stop-color="${v[1]}"/></linearGradient>`;
   }
   s += `<pattern id="gg-chk" width="12" height="12" patternUnits="userSpaceOnUse"><rect width="12" height="12" fill="#fff"/><rect width="6" height="6" fill="#2a2440"/><rect x="6" y="6" width="6" height="6" fill="#2a2440"/></pattern>`;
+  s += `<filter id="gg-dk" x="-20%" y="-20%" width="140%" height="140%" color-interpolation-filters="sRGB"><feColorMatrix type="matrix" values=".42 0 0 0 .02  0 .36 0 0 .02  0 0 .46 0 .08  0 0 0 1 0"/></filter>`;
   s += `<clipPath id="gg-cdisco"><circle cx="32" cy="35" r="23"/></clipPath><clipPath id="gg-cglobe"><circle cx="32" cy="32" r="24"/></clipPath>`;
   return s;
 }
@@ -69,7 +77,7 @@ A.boom = P('o', star(32, 32, 12, 29, 17)) + P('y', star(32, 32, 10, 19, 10, -72)
 A.coin = C('au', 32, 32, 25) + C('au', 32, 32, 18, 2) + S(32, 32, 25) + X(32, 41, 3.5, '$', '#fff3a3', 26);
 A.check = R('g', 6, 6, 52, 52, 14) + H('M12 18a8 8 0 0 1 8-7h20a3 3 0 0 1 0 4H20a4 4 0 0 0-4 4 2 2 0 0 1-4-1z', 0.45) + T('M18 33l10 10 18-20', '#fff', 6);
 A.flag = L('M14 6v54', 7) + L('M14 6v54', 3.4, '#d8dde8') + P('chk', 'M15 9c10-5 18 4 28 0s10-3 15-2v26c-5-1-8 0-15 2-10 4-18-5-28 0z') + C('au', 14, 6, 4);
-A.climb = P('rock', 'M2 30h44l14 12v20H2z') + P('#d9d3e6', 'M2 30h44l14 12H16z', 2.2) + R('skin', 17, 22, 7, 18, 3.5) + R('skin', 24, 20, 7, 20, 3.5) + R('skin', 31, 21, 7, 19, 3.5) + R('skin', 38, 24, 6, 15, 3) + R('skin', 18, 40, 25, 20, 7) + L('M22 50h16', 2, '#c98458');
+A.climb = R('rock', 2, 8, 60, 13, 3) + P('#d9d3e6', 'M5 8h54l-3 4H8z', 0) + L('M12 14l6 4M40 12l8 5', 1.6, '#3f3a4a') + guy({ legs: 'M30 49l-3 11M36 49l4 10', body: 'M33 38v10', arms: 'M29 39L24 18M37 39l5-21', hx: 33, hy: 29 }) + C('#6cc4ff', 24, 17, 3.6, 2.2) + C('#6cc4ff', 42, 17, 3.6, 2.2) + P('rock', 'M50 34l4 2-1 4-4-1z', 1.6) + P('rock', 'M14 44l3 1-1 3-3-1z', 1.6);
 A.repeat = R('b', 6, 6, 52, 52, 14) + T('M17 32a12 12 0 0 1 12-12h12', '#fff', 5) + P('#fff', 'M39 12l10 8-10 8z', 2.4) + T('M47 32a12 12 0 0 1-12 12H23', '#fff', 5) + P('#fff', 'M25 36l-10 8 10 8z', 2.4);
 A.bubbles = C('bub', 25, 36, 17, 2.4) + C('bub', 46, 19, 10, 2.2) + C('bub', 48, 47, 7, 2) + L('M15 33a11 11 0 0 1 8-8', 3, '#fff', 0.85) + L('M40 17a6 6 0 0 1 4-4', 2.4, '#fff', 0.85) + D(45, 44, 1.5, '#fff');
 A.zombie = face(E('#fff', 24, 30, 5, 5, 2.2) + D(24, 31, 2.2) + L('M37 26l7 7M44 26l-7 7', 3) + L('M20 44h24', 3) + L('M24 41v6M30 41v6M36 41v6M42 41v6', 1.8) + L('M14 22l6 2M45 12l3 5', 2, '#3a6e2c'), 'zom');
@@ -82,7 +90,7 @@ const fist = R('skin', 14, 18, 36, 30, 12) + L('M23 18v14M32 18v14M41 18v14', 2)
 A.fist = fist;
 A.punch = L('M4 22h10M2 32h10M4 42h10', 3.4, '#fff') + L('M4 22h10M2 32h10M4 42h10', 0.01) + G('translate(6 0)', fist);
 A.bolt = P('y', 'M37 4L12 36h16l-5 24 29-35H35l7-21z') + H('M35 9L17 33h5l14-18z', 0.55);
-A.rock = P('rock', 'M8 46l6-20 14-12 16 2 12 14 2 16-10 8H16z') + L('M14 26l14 6 16-16M28 32l-2 22M28 32l20 8', 1.8, '#3f3a4a') + H('M16 28l10-10 4 2-10 10z', 0.35);
+A.rock = P('rock', 'M8 46l6-20 14-12 16 2 12 14 2 16-10 8H16z') + P('#cfc9d9', 'M14 26l14-12 16 2-16 16z', 0) + P('#4d4859', 'M44 16l12 14 2 16-10-6-4-10z', 0) + P('#7a7488', 'M28 32l16-4 4 12-20 14z', 0) + P(null, 'M8 46l6-20 14-12 16 2 12 14 2 16-10 8H16z') + L('M14 26l14 6 16-16M28 32l-2 22M28 32l16-4 4 12M44 16l0 12', 1.8, '#3f3a4a') + H('M17 26l10-9 3 1-10 10z', 0.5);
 A.wing = P('w', 'M8 54C6 34 18 12 44 6c8-2 14 4 10 10-4 4-10 4-12 8 6 0 10 4 6 8-4 3-10 2-14 6 4 2 4 6 0 8-8 4-18 6-26 8z') + L('M14 46c6-12 16-24 32-32M18 50c8-8 16-14 26-18M24 52c6-4 12-6 18-8', 1.8, '#9aa6bd');
 A.comet = P('fire', 'M60 4C47 9 31 17 21 26l17 17c9-10 17-26 22-39z', 2.4) + C('rock', 24, 40, 15) + C('#7c768a', 20, 37, 3.5, 0) + C('#7c768a', 29, 46, 2.6, 0) + C('#7c768a', 28, 33, 2, 0) + S(24, 40, 15);
 A.swirl = T('M32 33a4 4 0 0 1 8 0a8 8 0 0 1-16 0a12 12 0 0 1 24 0a16 16 0 0 1-32 0a20 20 0 0 1 40 0', '#8fd8ff', 4.5);
@@ -91,7 +99,7 @@ A.bear = C('n', 15, 16, 9) + C('n', 49, 16, 9) + C('#f2b48a', 15, 16, 4.5, 0) + 
 A.parachute = L('M8 30l20 18M56 30l-20 18M24 31l5 17M40 31l-5 17', 1.8) + P('r', 'M6 30C6 15 18 6 32 6s26 9 26 24c-4-3-9-3-13 0-4-3-9-3-13 0-4-3-9-3-13 0-4-3-9-3-13 0z') + P('#fff', 'M26 30c-1-10 1-18 6-24 5 6 7 14 6 24-4-3-8-3-12 0z', 0) + P(null, 'M6 30C6 15 18 6 32 6s26 9 26 24c-4-3-9-3-13 0-4-3-9-3-13 0-4-3-9-3-13 0-4-3-9-3-13 0z') + R('b', 27, 49, 10, 10, 3) + C('skin', 32, 46, 4.5);
 A.flip = G('rotate(150 32 34)', guy({ legs: 'M29 40l-9 15M35 40l9 15', body: 'M32 26v12', arms: 'M32 28l-14-8M32 28l14-8', hx: 32, hy: 14 })) + L('M8 18a26 26 0 0 1 22-12', 2.6, '#fff') + L('M56 46a26 26 0 0 1-22 12', 2.6, '#fff');
 A.magnet = T('M18 12v20a14 14 0 0 0 28 0V12', '#e63946', 11) + R('s', 11, 6, 14, 10, 2) + R('s', 39, 6, 14, 10, 2) + L('M24 26c0 6 3 10 8 10', 2.4, '#fff', 0.5) + L('M10 2l-3-2M32 2v-2M54 2l3-2', 2);
-A.hammer = G('rotate(-35 32 32)', R('ln', 28, 22, 8, 39, 4) + L('M28 50h8M28 55h8', 1.6) + R('s', 13, 7, 38, 17, 4) + R('#7d889a', 12, 8, 6, 15, 2, 0) + H('M17 10h30v3H17z', 0.6));
+A.hammer = G('rotate(-35 32 32)', R('ln', 28, 22, 8, 39, 4) + L('M30 28v10M34 34v10M30 44v8', 1.1, '#8a5a2b') + R('r', 27, 47, 10, 13, 3) + L('M27 51h10M27 55h10', 1.4) + R('s', 13, 7, 38, 17, 4) + R('#7d889a', 12, 8, 7, 15, 2.5, 2.2) + R('#7d889a', 45, 8, 7, 15, 2.5, 2.2) + R('#5d687a', 27, 7, 10, 17, 1, 2) + H('M19 10h26v3H19z', 0.7));
 A.ball = C('o', 32, 32, 25) + L('M7 32h50M32 7v50M14 14c8 8 8 28 0 36M50 14c-8 8-8 28 0 36', 2.2) + S(32, 32, 25);
 A.cactus = E('n', 32, 58, 18, 4, 2.2) + T('M24 38h-7a4 4 0 0 1-4-4V22M40 30h7a4 4 0 0 0 4-4V16', '#3fae4f', 7) + R('g', 24, 8, 16, 50, 8) + L('M32 14v40', 1.6, '#1f7a3a') + L('M28 20l-2-1M36 26l2-1M28 34l-2-1M36 42l2-1M28 48l-2-1', 1.6, '#fff') + H('M27 14a4 4 0 0 1 3-3v6h-3z', 0.5) + C('k', 32, 7, 3.5, 2);
 A.glove = P('r', 'M14 30c0-14 8-22 20-22s18 8 18 18v10c0 8-6 12-12 12H24c-6 0-10-6-10-12z') + P('r', 'M14 30c-5 1-8 8-4 13 3 3 8 2 11-2', 2.6) + R('w', 18, 46, 30, 13, 4) + L('M20 52h26', 1.8, '#9aa6bd') + H('M22 16c4-4 10-5 15-3-4 1-8 3-11 7z', 0.55);
@@ -147,8 +155,8 @@ A.poison = P('w', 'M24 5h16v5h-3v12l14 23c3 6-1 13-8 13H21c-7 0-11-7-8-13l14-23V
 A.leaf = P('g', 'M10 54C10 30 28 12 54 10c-2 26-20 44-44 44z') + L('M10 54C22 42 36 28 50 14M22 42l-1-12M30 34l-1-11M38 26l-1-8M22 42l12 1M30 34l11 1M38 26l9 0', 2, '#1f7a3a') + H('M16 44c2-14 12-24 26-28-10 6-18 14-22 26z', 0.4);
 A.speaker = P('s', 'M7 24h11l15-12v40L18 40H7z') + R('d', 7, 24, 11, 16, 2) + T('M41 23a12 12 0 0 1 0 18', '#ffd84d', 4) + T('M48 15a22 22 0 0 1 0 34', '#ffd84d', 4);
 A.zany = face(E('#fff', 23, 28, 7, 7, 2.4) + D(25, 30, 3) + E('#fff', 42, 26, 4.5, 4.5, 2.4) + D(41, 25, 2) + P('#ff4757', 'M18 40c8 8 20 8 28 0z', 2.6) + P('#ff8fa3', 'M33 43c0 8 10 10 10 2z', 2.2));
-const bust = (x, c, hs) => P(c, `M${x - 15} 58c0-10 6-17 15-17s15 7 15 17z`) + C('skin', x, 30 - hs, 9) + S(x, 30 - hs, 9);
-A.people = bust(42, '#a66bff', 4) + bust(23, '#3fa9ff', 0);
+const bust = (x, c, hc, hs) => P(c, `M${x - 15} 58c0-10 6-17 15-17s15 7 15 17z`) + H(`M${x - 11} 52c1-5 4-8 8-9-2 3-3 6-3 9z`, 0.4) + head(x, 29 - hs, hc, 9.5);
+A.people = bust(42, '#a66bff', '#c49bff', 4) + bust(23, '#3fa9ff', '#7cc8ff', 0);
 const mask = (g, happy) => P(g, 'M8 12c10 4 22 4 32 0 2 14-2 30-16 34C10 42 6 26 8 12z') + E(OL, 17, 23, 3.4, 2.6, 0) + E(OL, 31, 23, 3.4, 2.6, 0) + (happy ? P(OL, 'M15 31q9 8 18 0z', 0) : L('M16 36q8-7 16 0', 2.8));
 A.masks = G('translate(22 8) rotate(14 24 28)', mask('p', false)) + G('translate(0 6) rotate(-12 24 28)', mask('w', true));
 A.fan = T('M32 60V24M20 9v13a12 12 0 0 0 24 0V9M32 5v19', '#f4c430', 4.5) + P('au', 'M20 1l-5 9h10z', 2.2) + P('au', 'M32 -2l-5 9h10z', 2.2) + P('au', 'M44 1l-5 9h10z', 2.2);
@@ -158,21 +166,21 @@ A.star8 = P('o', star(32, 32, 8, 28, 12.5)) + C('y', 32, 32, 7, 2);
 A.minus = R('t', 7, 25, 50, 14, 5) + H('M12 28h30v3H12z', 0.6);
 A.ring = `<circle cx="32" cy="32" r="21" fill="none" stroke="${OL}" stroke-width="14"/><circle cx="32" cy="32" r="21" fill="none" stroke="#ff4757" stroke-width="8.4"/>` + L('M16 26a17 17 0 0 1 8-9', 2.4, '#fff', 0.6);
 A.dizzy = L('M6 54c6-14 18-20 28-19', 9, OL) + L('M6 54c6-14 18-20 28-19', 4, '#ffd84d') + P('y', star(41, 23, 5, 18, 7.5)) + P('y', star(13, 22, 4, 6, 1.8), 2) + P('#fff', star(41, 23, 5, 7, 3), 0);
-A.point = R('skin', 30, 22, 27, 9, 4.5) + R('skin', 26, 30, 14, 8, 4) + R('skin', 26, 37, 13, 8, 4) + R('skin', 25, 44, 12, 7, 3.5) + R('skin', 6, 22, 26, 28, 9) + R('skin', 14, 16, 18, 9, 4.5, 2.6, -20) + H('M10 28a4 4 0 0 1 4-4v4z', 0.6);
-A.peace = R('skin', 20, 4, 9, 30, 4.5, 2.6, -12) + R('skin', 33, 4, 9, 30, 4.5, 2.6, 12) + R('skin', 15, 30, 32, 26, 10) + L('M21 34c4 3 14 3 20-1', 2) + R('skin', 9, 36, 22, 9, 4.5, 2.6, 25);
-A.hand = R('skin', 14, 14, 8, 26, 4) + R('skin', 22, 7, 8, 30, 4) + R('skin', 30, 6, 8, 30, 4) + R('skin', 38, 11, 7, 26, 3.5) + R('skin', 14, 28, 31, 30, 10) + R('skin', 2, 30, 20, 9, 4.5, 2.6, 40) + L('M22 33v-4M30 32v-3M38 33v-3', 1.8, '#c98458');
+A.point = R('skin', 30, 22, 27, 9, 4.5) + E('#ffeadf', 52, 26.5, 2.3, 2.9, 0, 90) + R('skin', 26, 30, 14, 8, 4) + R('skin', 26, 37, 13, 8, 4) + R('skin', 25, 44, 12, 7, 3.5) + R('skin', 6, 22, 26, 28, 9) + L('M24 33h3M24 40h3', 1.6, '#c98458') + R('skin', 14, 16, 18, 9, 4.5, 2.6, -20) + E('#ffeadf', 28, 18, 2.3, 2.9, 0, 70) + H('M10 28a4 4 0 0 1 4-4v4z', 0.6) + L('M58 16l4-3M60 26h4M58 36l4 3', 2.4, '#fff');
+A.peace = R('skin', 20, 4, 9, 30, 4.5, 2.6, -12) + R('skin', 33, 4, 9, 30, 4.5, 2.6, 12) + E('#ffeadf', 23, 9, 2.3, 2.9, 0, -12) + E('#ffeadf', 39, 9, 2.3, 2.9, 0, 12) + R('skin', 15, 30, 32, 26, 10) + L('M21 34c4 3 14 3 20-1M37 40v5M42 40v5', 2, '#c98458') + R('skin', 9, 36, 22, 9, 4.5, 2.6, 25) + H('M19 34a5 5 0 0 1 4-3v4z', 0.6);
+A.hand = R('skin', 14, 14, 8, 26, 4) + R('skin', 22, 7, 8, 30, 4) + R('skin', 30, 6, 8, 30, 4) + R('skin', 38, 11, 7, 26, 3.5) + E('#ffeadf', 18, 18, 2.3, 2.9, 0, 0) + E('#ffeadf', 26, 11, 2.3, 2.9, 0, 0) + E('#ffeadf', 34, 10, 2.3, 2.9, 0, 0) + E('#ffeadf', 41.5, 15, 2.3, 2.9, 0, 0) + R('skin', 14, 28, 31, 30, 10) + R('skin', 2, 30, 20, 9, 4.5, 2.6, 40) + L('M22 33v-4M30 32v-3M38 33v-3M22 46c4 3 10 3 14 0', 1.8, '#c98458') + H('M18 32a5 5 0 0 1 4-3v4z', 0.6);
 A.wand = G('rotate(-40 32 32)', R('d', 29, 22, 6, 40, 3) + R('w', 29, 22, 6, 7, 2)) + P('y', star(18, 16, 5, 13, 5.5)) + P('#fff', star(18, 16, 5, 5, 2), 0) + P('y', star(42, 8, 4, 5, 1.5), 1.8) + P('y', star(8, 38, 4, 5, 1.5), 1.8) + D(36, 22, 1.8, '#ffe14d') + D(28, 30, 1.4, '#ffe14d');
 A.dance = guy({ legs: 'M32 40l-10 15M34 40l12 9', body: 'M32 26l1 13', arms: 'M32 28l-12-14M33 28l13 6', hx: 35, hy: 15 }) + P(OL, 'M50 8v14a4 4 0 1 1-2-3V8l8-2v4z', 0) + P(OL, 'M8 30v10a3 3 0 1 1-2-2v-8h6v2z', 0);
 A.foot = E('skin', 30, 40, 14, 19, 2.6, 8) + C('skin', 20, 15, 5.5) + C('skin', 30, 12, 4.6) + C('skin', 38, 14, 4.2) + C('skin', 45, 19, 3.6) + C('skin', 49, 25, 3) + E('#e0956a', 31, 46, 7, 9, 0, 8) + L('M8 60h12M26 62h14M44 60h10', 2.6, '#fff');
 A.boot = P('r', 'M18 6h18v28l14 8c6 4 6 14-2 16H18z') + R('d', 16, 52, 36, 7, 3) + L('M22 14h10M22 22h10M22 30h10', 2, '#fff') + R('#a51d2e', 18, 6, 18, 5, 2, 0) + H('M21 12h3v18h-3z', 0.35) + L('M54 26l6-4M56 36h6M54 46l6 4', 2.6, '#fff');
 A.lion = P('cz', star(32, 33, 14, 29, 22)) + C('y', 32, 34, 18) + S(32, 34, 18) + D(25, 31, 2.8) + D(39, 31, 2.8) + E('ln', 32, 42, 9, 6.5, 2) + P(OL, 'M28 37h8l-4 4z', 0) + L('M32 41v3M28 46q4 2 8 0', 2) + D(26, 43, 0.9) + D(38, 43, 0.9);
-A.meditate = E('rgba(255,230,120,.55)', 32, 58, 24, 4, 0) + E(PANTS, 32, 48, 19, 7) + guy({ legs: 'M32 46v0', body: 'M32 26v14', arms: 'M31 28l-11 12l2 6M33 28l11 12l-2 6', hx: 32, hy: 15 }) + C('glow', 32, 15, 0.1, 0) + L('M12 14l-4-3M52 14l4-3M32 3V0', 2.4, '#ffd84d');
+A.meditate = E('rgba(255,230,120,.55)', 32, 58, 24, 4, 0) + E(PANTS, 32, 48, 19, 7) + guy({ legs: 'M32 46v0', body: 'M32 26v14', arms: 'M27 28l-8 12l4 6M37 28l8 12l-4 6', hx: 32, hy: 15 }) + C('glow', 32, 15, 0.1, 0) + L('M12 14l-4-3M52 14l4-3M32 3V0', 2.4, '#ffd84d');
 A.throw = guy({ legs: 'M30 40l-8 15M34 40l10 13', body: 'M30 26l2 13', arms: 'M31 28l-13 6M31 28l10-12', hx: 26, hy: 15 }) + C('o', 46, 11, 7) + L('M40 18c-6 2-10 2-14 0', 0.01) + L('M54 22l6 2M56 14h6', 2.4, '#fff');
 A.slash = P('#fff', 'M6 46C10 20 34 6 58 10 40 13 22 25 14 48z') + G('rotate(48 40 36) translate(4 0)', R('s', 36, 14, 8, 30, 3) + R('au', 31, 42, 18, 5, 2.5) + R('n', 37, 47, 6, 9, 2));
 A.axe = G('rotate(-28 32 32)', R('ln', 29, 8, 7, 53, 3.5) + P('s', 'M35 10c11-3 19 2 23 10 2 7 0 15-4 17-6-4-12-6-19-4z') + P('#fff', 'M52 15c3 4 4 10 2 15-1-5-2-10-4-14z', 0) + L('M29 50h7M29 55h7', 1.6));
-A.spear = G('rotate(45 32 32)', R('ln', 30, 17, 4, 46, 2) + P('s', 'M32 0l8 15-8 5-8-5z') + P('#fff', 'M32 3l2 11-2 3z', 0) + R('r', 28.5, 19, 7, 6, 1.5));
+A.spear = G('rotate(45 32 32)', R('ln', 29.5, 17, 5, 46, 2.5) + L('M31 30v6M33 44v6', 1, '#8a5a2b') + P('s', 'M32 0l8 15-8 5-8-5z') + P('#7d889a', 'M32 0l8 15-8 5z', 0) + P(null, 'M32 0l8 15-8 5-8-5z') + P('#fff', 'M31 4l-1 10 2 3z', 0) + R('r', 28, 19, 8, 6, 1.5) + P('r', 'M28 24l-4 9 6-4zM36 24l4 9-6-4z', 1.6));
 A.moon = P('y', 'M40 5a27 27 0 1 0 19 41A23 23 0 0 1 40 5z') + C('#e8b820', 22, 26, 4, 0) + C('#e8b820', 30, 44, 3, 0) + C('#e8b820', 17, 40, 2.2, 0) + H('M14 20a22 22 0 0 1 12-10 2 2 0 0 1 1 3 18 18 0 0 0-10 9 2 2 0 0 1-3-2z', 0.5);
-A.shuriken = P('s', star(32, 32, 4, 29, 8.5, -45)) + C('d', 32, 32, 5, 2.2) + L('M32 32L52 12M32 32L12 52', 1.6, '#fff', 0.7);
+A.shuriken = (() => { let o = ''; for (let i = 0; i < 4; i++) { const a = (-45 + i * 90) * Math.PI / 180, b = a - Math.PI / 4, c = a + Math.PI / 4, pt = (an, r) => f1(32 + r * Math.cos(an)) + ' ' + f1(32 + r * Math.sin(an)); o += P('#eef2f8', `M32 32L${pt(a, 29)}L${pt(b, 8.5)}z`, 0) + P('#7d889a', `M32 32L${pt(a, 29)}L${pt(c, 8.5)}z`, 0); } return o; })() + P(null, star(32, 32, 4, 29, 8.5, -45)) + C('d', 32, 32, 5, 2.2) + D(30.5, 30.5, 1.2, '#fff');
 A.boomerang = P('o', 'M8 50L28 11q4-6 8-2 2 4-2 8L23 41h28q6 0 6 6t-6 6L13 55q-7 0-5-5z') + L('M24 44L35 15M18 50h32', 1.6, '#fff', 0.55) + L('M2 18a20 20 0 0 1 10-12M44 62a20 20 0 0 0 14-6', 2.4, '#fff');
 A.pan = R('d', 41, 32, 22, 8, 4, 2.6, -18) + C('d', 25, 35, 21) + C('#4a4e66', 25, 35, 15, 0) + P('w', 'M13 34c0-8 6-12 12-10 6-4 14 0 13 8 4 4 0 12-8 11-6 4-16 2-17-9z', 2) + C('y', 25, 33, 6, 2) + H('M22 31a3 3 0 0 1 3-2v2z', 0.8);
 A.bat = G('rotate(38 32 32)', P('ln', 'M27 2h10l2 38c0 4-2 6-4 6h-6c-2 0-4-2-4-6z') + R('d', 28.5, 45, 7, 13, 2) + E('ln', 32, 59, 6, 2.6, 2) + H('M29 6h2l1 32h-2z', 0.5));
@@ -215,13 +223,15 @@ A.star = P('y', star(32, 34, 5, 29, 12.5), 2.8) + H('M22 26l6-1 4-12 1 6-3 8z', 
 A.die = G('rotate(-10 32 32)', R('w', 8, 8, 48, 48, 11) + D(20, 20, 4.6, '#e63946') + D(44, 20, 4.6) + D(32, 32, 4.6) + D(20, 44, 4.6) + D(44, 44, 4.6) + H('M13 16a5 5 0 0 1 4-4h20v3H17a2 2 0 0 0-2 2z', 0.8));
 A.ruler = G('rotate(-30 32 32)', R('y', 2, 22, 60, 20, 3) + L('M9 22v8M16 22v5M23 22v8M30 22v5M37 22v8M44 22v5M51 22v8M58 22v5', 1.8));
 A.watch = R('s', 27, 3, 10, 9, 2.5) + R('s', 48, 14, 8, 6, 2.5, 2.4, 45) + C('s', 32, 37, 24) + C('w', 32, 37, 18.5, 2) + L('M32 37V23', 3) + L('M32 37l9 6', 3, '#e63946') + C(OL, 32, 37, 2.4, 0) + L('M32 21v2M48 37h-2M32 53v-2M16 37h2', 2);
-A.person = guy({ legs: 'M29 40l-4 16M35 40l4 16', body: 'M32 26v13', arms: 'M31 28l-8 13M33 28l8 13', hx: 32, hy: 13 });
+A.person = guy({ legs: 'M29 40l-4 16M35 40l4 16', body: 'M32 26v13', arms: 'M27 27l-6 14M37 27l6 14', hx: 32, hy: 13 });
 A.globe = C('b', 32, 32, 24) + `<g clip-path="url(#gg-cglobe)">` + P('g', 'M14 18c6-4 12-2 14 2s-2 8 2 12-4 10-10 8-8-10-12-12 2-8 6-10zM40 12c6 0 14 6 16 14-4 0-6 4-10 2s-2-6-6-8-4-8 0-8zM38 40c6-2 12 2 14 6-2 6-8 10-14 10 0-6-4-12 0-16z', 1.8) + `</g>` + E(null, 32, 32, 11, 24, 1.6) + L('M8 32h48M11 20h42M11 44h42M32 8v48', 1.6) + C(null, 32, 32, 24) + S(32, 32, 24);
 A.play = P('g', 'M19 9l32 23-32 23z', 3) + H('M23 16l14 10-14-3z', 0.5);
 A.eye = P('w', 'M3 32C11 18 21 13 32 13s21 5 29 19c-8 14-18 19-29 19S11 46 3 32z') + C('b', 32, 32, 11, 2.2) + C(OL, 32, 32, 5, 0) + D(29, 29, 2.2, '#fff');
 A.menu = T('M13 18h38M13 32h38M13 46h38', '#fff', 5);
 A.up = P('#fff', 'M32 10l18 19H39v18H25V29H14z', 2.8) + R('#fff', 14, 51, 36, 6, 3, 2.4);
 A.down = P('#fff', 'M32 54L14 35h11V17h14v18h11z', 2.8) + R('#fff', 14, 7, 36, 6, 3, 2.4);
+
+for (const k of ['coin', 'check', 'repeat', 'plus', 'minus', 'star', 'star8', 'ring', 'inf', 'warn', 'stop', 'play', 'nums', 'heart_k', 'heart_b', 'heart_y', 'heart_g', 'heart_r', 'hearts', 'bolt', 'target', 'no', 'menu', 'up', 'down', 'moon', 'shuriken', 'boom', 'circle_r', 'crown', 'sparkle', 'die', 'medal_gold', 'medal_silver', 'medal_bronze']) A[k] = Z(A[k]);
 
 // which picture each emoji becomes (variation selectors are ignored)
 const RAW = {
