@@ -126,7 +126,7 @@ export class CharacterView {
     for (let i = 0; i < NP; i++) {
       const c = base.clone().multiplyScalar(PARTS[i].shade);
       if (base.getHSL({}).l > 0.85 && PARTS[i].shade < 1) c.offsetHSL(0, 0, -0.12);
-      const m = new Mat({ color: c, roughness: 0.5, metalness: 0.05 });
+      const m = new Mat(lowQ ? { color: c } : { color: c, roughness: 0.5, metalness: 0.05 });
       if (!lowQ) { m.onBeforeCompile = rim; m.customProgramCacheKey = () => 'rim'; }
       this.mats.push(m);
       const mesh = new THREE.Mesh(boxGeo(PARTS[i].h), m);

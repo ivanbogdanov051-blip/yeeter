@@ -9,6 +9,7 @@ import { HostNet, ClientNet, makeCode, PUBLIC_CODES } from './net.js';
 import { COLORS, cleanAcc } from './config.js';
 import { VOTE_MAPS } from './maps.js';
 import { installIcons } from './icons.js';
+import { warmTextures, setTexRes } from './textures.js';
 
 const $ = (id) => document.getElementById(id);
 const store = {
@@ -20,6 +21,7 @@ const settings = Object.assign({ quality: autoQuality(), sens: 1, fov: 72, vol: 
 installIcons(); // every emoji the game shows becomes its own icon art
 const app = { settings, remote: false, send: () => { }, client: null, server: null, net: null, attract: false, firstLobby: true };
 app.engine = new Engine($('c'), settings.quality);
+setTexRes(app.engine.q.low ? 256 : 512); warmTextures(); // map surfaces are drawn in code: get them ready while the menu is up
 app.engine.baseFov = settings.fov;
 app.sfx = new Sfx(); app.sfx.setVol(settings.vol);
 app.input = new Input($('c'), settings);

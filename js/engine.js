@@ -16,15 +16,28 @@ export function autoQuality() {
   return 'high';
 }
 
-// gradient sky with a soft sun glow (also rendered into the environment map for reflections)
+// gradient sky with a soft sun glow and drifting clouds (also rendered into the environment map for reflections)
 const SKY_VS = 'varying vec3 vP; void main(){ vP=normalize(position); gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }';
-const SKY_FS = `uniform vec3 top; uniform vec3 bot; uniform vec3 sunDir; uniform vec3 sunCol; uniform float sunAmt; varying vec3 vP;
+const SKY_FS = `uniform vec3 top; uniform vec3 bot; uniform vec3 sunDir; uniform vec3 sunCol; uniform float sunAmt;
+uniform float cloudAmt; uniform vec3 cloudCol; uniform float time; varying vec3 vP;
+float sh(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float sn(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.0-2.0*f);
+  return mix(mix(sh(i), sh(i+vec2(1.0,0.0)), f.x), mix(sh(i+vec2(0.0,1.0)), sh(i+vec2(1.0,1.0)), f.x), f.y); }
+float sf(vec2 p){ float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++){ s += a*sn(p); p = p*2.03 + vec2(1.7, 9.2); a *= 0.5; } return s; }
 void main(){
   vec3 d = normalize(vP);
   float h = clamp(d.y*1.4+0.25,0.0,1.0);
   vec3 c = mix(bot, top, pow(h,0.8));
   float s = max(dot(d, sunDir), 0.0);
   c += sunCol * (pow(s, 900.0) * 3.0 + pow(s, 24.0) * 0.35 + pow(s, 4.0) * 0.08) * sunAmt;
+  if (cloudAmt > 0.0 && d.y > 0.0) {
+    // clouds on a far flat layer: thicker toward the horizon, brighter toward the sun, darker where dense
+    vec2 cp = d.xz / (d.y + 0.12) * 1.4 + vec2(time * 0.006, time * 0.0025);
+    float n = sf(cp), cov = smoothstep(1.0 - cloudAmt, 1.0 - cloudAmt + 0.32, n);
+    float shade = mix(0.72, 1.0, smoothstep(0.75, 0.3, sf(cp * 1.7 + 4.3) * cov));
+    vec3 cc = cloudCol * shade * (0.82 + 0.3 * pow(s, 3.0)) + sunCol * pow(s, 10.0) * 0.25 * sunAmt;
+    c = mix(c, cc, cov * smoothstep(0.0, 0.22, d.y) * 0.95);
+  }
   c = mix(c, bot * 1.05, smoothstep(0.12, -0.05, d.y) * 0.6);
   gl_FragColor = vec4(c, 1.0);
   #include <colorspace_fragment>
@@ -64,6 +77,7 @@ export class Engine {
     this.skyU = {
       top: { value: new THREE.Color('#4fa3ff') }, bot: { value: new THREE.Color('#cfeeff') },
       sunDir: { value: this.sunDir.clone() }, sunCol: { value: new THREE.Color('#fff4dd') }, sunAmt: { value: 1 },
+      cloudAmt: { value: 0.5 }, cloudCol: { value: new THREE.Color('#ffffff') }, time: { value: 0 },
     };
     this.sky = makeSky(this.skyU); this.scene.add(this.sky);
     this.scene.fog = new THREE.Fog(0xcfeeff, 60, 200);
@@ -84,6 +98,11 @@ export class Engine {
   applyTheme(th) {
     this.skyU.top.value.set(th.skyTop); this.skyU.bot.value.set(th.skyBot);
     this.skyU.sunCol.value.set(th.sun); this.skyU.sunAmt.value = th.stars ? 0.4 : 1;
+    // clouds: white by day (warmed by the sun's colour); dim, sky-tinted ones on dark skies. th.clouds overrides how many
+    const dark = this.skyU.top.value.r + this.skyU.top.value.g + this.skyU.top.value.b < 0.06;
+    this.skyU.cloudAmt.value = th.clouds ?? (dark ? 0.32 : 0.5);
+    if (dark) this.skyU.cloudCol.value.copy(this.skyU.bot.value).multiplyScalar(1.15);
+    else this.skyU.cloudCol.value.set('#ffffff').lerp(this.skyU.sunCol.value, 0.2);
     this.scene.fog.color.set(th.fog); this.scene.fog.near = th.fogNear * 1.75; this.scene.fog.far = th.fogFar * 1.75;
     this.hemi.color.set(th.hemiSky); this.hemi.groundColor.set(th.hemiGround);
     this.sun.color.set(th.sun); this.sun.intensity = th.sunI;
@@ -116,5 +135,5 @@ export class Engine {
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.pointScale = this.renderer.getDrawingBufferSize(new THREE.Vector2()).y / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2));
   }
-  render() { if (this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera); }
+  render() { this.skyU.time.value = performance.now() / 1000; if (this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera); }
 }

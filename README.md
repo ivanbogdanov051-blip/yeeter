@@ -120,4 +120,6 @@ Everything is free. Click **🎨 Look** in the main menu (or open the **Style** 
 - Momentum matters: sprinting into slower players knocks them back, big drops knock you over, and running throws go further.
 - Weight matters: carrying a person or an anvil slows you down and lowers your jump. Throwing something heavy pushes you back, which really shows on ice. A captive who mashes to escape makes you stagger.
 - Wind blows light things like beach balls, ducks and toast around. A breaking wall or crate shoves anyone standing next to it, and bodies slammed into walls thud and stay dazed longer.
-- Graphics: High adds bloom and sky reflections, Medium keeps reflections, and Low turns off shadows for phones.
+- Map surfaces look like real materials: cracked stone, wood boards with grain and knots, brushed and riveted metal, concrete, grass, rippled sand, cracked ice and lava with a cooling crust. They are drawn in code (`js/textures.js`) with a bump map, so light catches cracks and gaps. Textures follow the world, so slab sides don't stretch and neighbouring slabs line up. Plain-coloured pieces get faint weathering.
+- Water swells and ripples smoothly and reflects the sky, and clouds drift overhead (dim ones at night, none on the Moon).
+- Graphics: High adds bloom and sky reflections, Medium keeps reflections, and Low turns off shadows and bump maps for phones.

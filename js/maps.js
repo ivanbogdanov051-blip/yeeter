@@ -2,7 +2,7 @@
 // Host calls inst.update(dt,t,sim) and inst.state(); clients call inst.apply(state) and inst.frame(dt,t,view).
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
-import { driveKinematic, makeTex } from './builder.js';
+import { driveKinematic, makeTex, texSet } from './builder.js';
 import { OBJ } from './config.js';
 
 const PI = Math.PI;
@@ -14,19 +14,28 @@ function ring(n, r, y, a0 = 0) {
 function ballistic(from, to, T, g) {
   return [(to[0] - from[0]) / T, (to[1] - from[1]) / T - 0.5 * g * T, (to[2] - from[2]) / T];
 }
-// waving water surface (visual only)
+// waving water surface (visual only). The swell moves the vertices (with matching normals, so it shades smoothly);
+// two layers of small ripples drift across it, and it mirrors the sky at low angles
 function water(B, y, color, amp, size = 420, opacity = 0.92) {
   if (!B.vis) return () => { };
-  const geo = new THREE.PlaneGeometry(size, size, 48, 48); geo.rotateX(-PI / 2);
-  const mat = B.low ? new THREE.MeshLambertMaterial({ color, transparent: true, opacity })
-    : new THREE.MeshStandardMaterial({ color, roughness: 0.15, metalness: 0.25, transparent: true, opacity, flatShading: true });
-  const uni = { uTime: { value: 0 } };
+  const geo = new THREE.PlaneGeometry(size, size, B.low ? 48 : 96, B.low ? 48 : 96); geo.rotateX(-PI / 2);
+  const mat = B.low ? new THREE.MeshLambertMaterial({ color, transparent: true, opacity, flatShading: true })
+    : new THREE.MeshStandardMaterial({ color, roughness: 0.07, metalness: 0.05, transparent: true, opacity, envMapIntensity: 1.4 });
+  const uni = { uTime: { value: 0 }, uRip: { value: B.low ? null : texSet('ripple').nrm } }, A = amp.toFixed(3);
   mat.onBeforeCompile = (sh) => {
-    sh.uniforms.uTime = uni.uTime;
-    sh.vertexShader = 'uniform float uTime;\n' + sh.vertexShader.replace('#include <begin_vertex>',
-      `#include <begin_vertex>
-       transformed.y += (sin(position.x*0.18+uTime*1.3)+sin(position.z*0.23+uTime*1.1)+sin((position.x+position.z)*0.31+uTime*2.1)*0.5)*${amp.toFixed(3)};`);
+    sh.uniforms.uTime = uni.uTime; sh.uniforms.uRip = uni.uRip;
+    sh.vertexShader = 'uniform float uTime;\nvarying vec2 vWP; varying vec3 vWX; varying vec3 vWZ;\n' + sh.vertexShader
+      .replace('#include <beginnormal_vertex>', `float wa1 = position.x*0.18+uTime*1.3, wa2 = position.z*0.23+uTime*1.1, wa3 = (position.x+position.z)*0.31+uTime*2.1;
+       vec3 objectNormal = normalize(vec3(-${A}*(0.18*cos(wa1)+0.155*cos(wa3)), 1.0, -${A}*(0.23*cos(wa2)+0.155*cos(wa3))));`)
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+       transformed.y += (sin(wa1)+sin(wa2)+sin(wa3)*0.5)*${A};
+       vWP = position.xz; vWX = normalize(normalMatrix * vec3(1.0, 0.0, 0.0)); vWZ = normalize(normalMatrix * vec3(0.0, 0.0, 1.0));`);
+    if (!B.low) sh.fragmentShader = 'uniform sampler2D uRip; uniform float uTime;\nvarying vec2 vWP; varying vec3 vWX; varying vec3 vWZ;\n' + sh.fragmentShader
+      .replace('#include <normal_fragment_maps>', `vec3 wr1 = texture2D(uRip, vWP*0.045 + vec2(uTime*0.012, uTime*0.008)).xyz*2.0-1.0;
+       vec3 wr2 = texture2D(uRip, vWP*0.11 + vec2(-uTime*0.02, uTime*0.015)).xyz*2.0-1.0;
+       normal = normalize(normal + (vWX*(wr1.x+wr2.x) + vWZ*(wr1.y+wr2.y)) * 0.32);`);
   };
+  mat.customProgramCacheKey = () => 'water' + A + (B.low ? 0 : 1);
   const m = new THREE.Mesh(geo, mat); m.position.y = y; m.receiveShadow = false;
   B.root.add(m); B.geos.push(geo); B.mats['water' + Math.random()] = mat;
   return (t) => { uni.uTime.value = t; };
@@ -315,7 +324,7 @@ export const MAPS = {
         c.ground = gnd.mesh;
         // clouds
         c.clouds = [];
-        const cm = B.mat({ color: '#ffffff', flat: true, rough: 1 });
+        const cm = B.mat({ color: '#ffffff', flat: true, rough: 1, plain: true });
         for (let i = 0; i < 26; i++) {
           const g = new THREE.Group();
           for (let k = 0; k < 4; k++) {
@@ -559,7 +568,7 @@ export const MAPS = {
   // ---------------------------------------------------------------- MOON
   moon: {
     name: 'Moon Base', icon: '🌙', scale: 1.5, desc: 'Low gravity! A big crater rim cracks off into space. Meteors and gravity flux.',
-    theme: { skyTop: '#000004', skyBot: '#0b0f2a', fog: '#050818', fogNear: 120, fogFar: 400, sun: '#ffffff', sunI: 2.8, hemiSky: '#8fa0ff', hemiGround: '#222', hemiI: 0.6, sunDir: [-0.7, 0.8, 0.4], ambient: 'stars', stars: true },
+    theme: { clouds: 0, skyTop: '#000004', skyBot: '#0b0f2a', fog: '#050818', fogNear: 120, fogFar: 400, sun: '#ffffff', sunI: 2.8, hemiSky: '#8fa0ff', hemiGround: '#222', hemiI: 0.6, sunDir: [-0.7, 0.8, 0.4], ambient: 'stars', stars: true },
     gravity: -7.5,
     build(B) {
       const reg = { color: '#a4a4ab', tex: 'rock', texScale: 5, flat: true };

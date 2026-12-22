@@ -2,74 +2,8 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { G } from './config.js';
-
-const texCache = {};
-export function makeTex(kind) {
-  if (texCache[kind]) return texCache[kind];
-  const S = 128, c = document.createElement('canvas'); c.width = c.height = S;
-  const g = c.getContext('2d');
-  const noise = (amt, base = 235) => {
-    const d = g.getImageData(0, 0, S, S);
-    for (let i = 0; i < d.data.length; i += 4) {
-      const n = (Math.random() - 0.5) * amt;
-      d.data[i] = Math.min(255, d.data[i] + n); d.data[i + 1] = Math.min(255, d.data[i + 1] + n); d.data[i + 2] = Math.min(255, d.data[i + 2] + n);
-    }
-    g.putImageData(d, 0, 0);
-  };
-  g.fillStyle = '#ebebeb'; g.fillRect(0, 0, S, S);
-  if (kind === 'noise') { noise(40); }
-  else if (kind === 'rock') {
-    noise(30);
-    for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(0,0,0,${Math.random() * 0.12})`; g.beginPath(); g.arc(Math.random() * S, Math.random() * S, 4 + Math.random() * 14, 0, 7); g.fill(); }
-  } else if (kind === 'checker') {
-    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { g.fillStyle = (x + y) % 2 ? '#d9d9d9' : '#f4f4f4'; g.fillRect(x * 32, y * 32, 32, 32); }
-    noise(12);
-  } else if (kind === 'planks') {
-    for (let i = 0; i < 4; i++) { g.fillStyle = i % 2 ? '#e0e0e0' : '#f0f0f0'; g.fillRect(0, i * 32, S, 32); g.fillStyle = '#a0a0a0'; g.fillRect(0, i * 32, S, 2); g.fillRect((i * 53) % S, i * 32, 2, 32); }
-    noise(18);
-  } else if (kind === 'metal') {
-    g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, S, S);
-    g.strokeStyle = '#9a9a9a'; g.lineWidth = 2; g.strokeRect(1, 1, S - 2, S - 2);
-    g.fillStyle = '#a8a8a8'; for (const [x, y] of [[8, 8], [S - 8, 8], [8, S - 8], [S - 8, S - 8]]) { g.beginPath(); g.arc(x, y, 3, 0, 7); g.fill(); }
-    for (let i = 0; i < 30; i++) { g.fillStyle = 'rgba(255,255,255,0.15)'; g.fillRect(Math.random() * S, Math.random() * S, 30, 1); }
-    noise(10);
-  } else if (kind === 'stripes') {
-    g.fillStyle = '#ffcc00'; g.fillRect(0, 0, S, S); g.fillStyle = '#222';
-    for (let i = -S; i < S * 2; i += 32) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 16, 0); g.lineTo(i + 16 - S, S); g.lineTo(i - S, S); g.fill(); }
-  } else if (kind === 'lava') {
-    const gr = g.createLinearGradient(0, 0, S, S); gr.addColorStop(0, '#ff3d00'); gr.addColorStop(0.5, '#ff9100'); gr.addColorStop(1, '#ff3d00');
-    g.fillStyle = gr; g.fillRect(0, 0, S, S);
-    for (let i = 0; i < 26; i++) { g.fillStyle = `rgba(60,10,0,${0.3 + Math.random() * 0.4})`; g.beginPath(); g.ellipse(Math.random() * S, Math.random() * S, 6 + Math.random() * 18, 4 + Math.random() * 10, Math.random() * 3, 0, 7); g.fill(); }
-    for (let i = 0; i < 20; i++) { g.fillStyle = 'rgba(255,240,120,0.5)'; g.beginPath(); g.arc(Math.random() * S, Math.random() * S, 1 + Math.random() * 3, 0, 7); g.fill(); }
-  } else if (kind === 'ice') {
-    g.fillStyle = '#f2fbff'; g.fillRect(0, 0, S, S);
-    g.strokeStyle = 'rgba(150,200,230,0.6)'; g.lineWidth = 1.5;
-    for (let i = 0; i < 9; i++) { g.beginPath(); let x = Math.random() * S, y = Math.random() * S; g.moveTo(x, y); for (let k = 0; k < 4; k++) { x += (Math.random() - 0.5) * 50; y += (Math.random() - 0.5) * 50; g.lineTo(x, y); } g.stroke(); }
-  } else if (kind === 'grass') {
-    g.fillStyle = '#e6e6e6'; g.fillRect(0, 0, S, S);
-    for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(0,${60 + Math.random() * 80},0,0.12)`; g.fillRect(Math.random() * S, Math.random() * S, 2, 5); }
-  } else if (kind === 'sand') { noise(25); }
-  else if (kind === 'windows') {
-    // night-time office windows: mostly dark, some lit (used as an emissive map, so lit ones glow)
-    g.fillStyle = '#141414'; g.fillRect(0, 0, S, S);
-    for (let y = 0; y < 8; y++) for (let x = 0; x < 4; x++) {
-      const r = Math.random();
-      g.fillStyle = r < 0.45 ? '#ffd98a' : r < 0.55 ? '#9fd8ff' : '#262626';
-      g.fillRect(x * 32 + 6, y * 16 + 4, 20, 9);
-    }
-  } else if (kind === 'tiles') {
-    // kitchen tiles: white squares with grout lines
-    g.fillStyle = '#bdbdbd'; g.fillRect(0, 0, S, S);
-    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { g.fillStyle = '#f4f4f4'; g.fillRect(x * 32 + 1.5, y * 32 + 1.5, 29, 29); }
-    noise(8);
-  }
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = 4;
-  texCache[kind] = t;
-  return t;
-}
+import { makeTex, texSet, setTexRes, addTP, tpOffset, TP_KINDS } from './textures.js';
+export { makeTex, texSet };
 
 export class Builder {
   constructor(world, scene, low = false) {
@@ -79,6 +13,15 @@ export class Builder {
     this.mats = {}; this.bodies = []; this.geos = []; this.tex = []; this.solids = [];
     this.brk = []; // breakable pieces, registered in the same order on host & clients
     this.s = 1; // horizontal map scale: x/z positions and footprints grow, heights stay (so jumps still work)
+    if (scene) setTexRes(low ? 256 : 512);
+  }
+  // which surface a piece gets laid on by world position (null: its own UVs, or nothing).
+  // Plain-coloured pieces get faint grain (brushed if metallic); glowing, see-through and 'plain' ones stay clean.
+  tpKind(o) {
+    if (o.basic || o.plain) return null;
+    if (o.tex) return TP_KINDS.has(o.tex) && !o.rep && o.texScale !== 0 ? o.tex : null;
+    if (o.emissive || (o.opacity != null && o.opacity < 1)) return null;
+    return (o.metal ?? 0) >= 0.3 ? 'brushed' : 'surface';
   }
   // scale a tilt angle around a horizontal axis: keeps the rise, stretches the run
   tilt(len, th, axisHorizontalAfter) {
@@ -87,14 +30,16 @@ export class Builder {
   }
   mat(o) {
     if (o.material) return o.material;
-    const key = [o.color, o.tex, o.emissive, o.ei, o.opacity, o.rough, o.metal, o.flat, o.side, o.rep, o.basic].join('|');
+    const tp = this.tpKind(o);
+    const key = [o.color, o.tex, o.emissive, o.ei, o.opacity, o.rough, o.metal, o.flat, o.side, o.rep, o.basic, tp, tp && o.texScale, o.bump].join('|');
     if (this.mats[key]) return this.mats[key];
     const p = { color: new THREE.Color(o.color ?? '#888') };
-    if (o.tex) {
-      const base = makeTex(o.tex);
-      if (o.rep) { const t = base.clone(); t.needsUpdate = true; t.repeat.set(o.rep[0], o.rep[1]); this.tex.push(t); p.map = t; } else p.map = base;
+    if (o.tex && !tp) {
+      const ts = texSet(o.tex), rep = (t) => { if (!o.rep) return t; const c = t.clone(); c.needsUpdate = true; c.repeat.set(o.rep[0], o.rep[1]); this.tex.push(c); return c; };
+      p.map = rep(ts.map);
+      if (ts.nrm && !o.basic && !this.low) { p.normalMap = rep(ts.nrm); p.normalScale = new THREE.Vector2(o.bump ?? 1, o.bump ?? 1); p.normalMap.offset = p.map.offset; }
     }
-    if (o.emissive) { p.emissive = new THREE.Color(o.emissive); p.emissiveIntensity = o.ei ?? 1; if (o.tex === 'lava' || o.tex === 'windows') p.emissiveMap = p.map; }
+    if (o.emissive && !o.basic) { p.emissive = new THREE.Color(o.emissive); p.emissiveIntensity = o.ei ?? 1; if (o.tex === 'lava' || o.tex === 'windows') p.emissiveMap = p.map; }
     if (o.opacity != null) { p.transparent = true; p.opacity = o.opacity; p.depthWrite = o.opacity > 0.9; }
     if (o.side) p.side = THREE.DoubleSide;
     if (o.flat) p.flatShading = true;
@@ -102,12 +47,15 @@ export class Builder {
     if (o.basic) m = new THREE.MeshBasicMaterial(p);
     else if (this.low) m = new THREE.MeshLambertMaterial(p);
     else { p.roughness = o.rough ?? 0.85; p.metalness = o.metal ?? 0; m = new THREE.MeshStandardMaterial(p); }
+    if (tp) addTP(m, tp, 1 / (o.texScale || (o.tex ? 3 : 2.5)), o.bump ?? 1, !this.low);
     this.mats[key] = m;
     return m;
   }
   mesh(geo, o, x, y, z) {
     this.geos.push(geo);
-    const m = new THREE.Mesh(geo, this.mat(o));
+    const mat = this.mat(o);
+    if (mat._tp) tpOffset(geo, x, y, z);
+    const m = new THREE.Mesh(geo, mat);
     m.position.set(x, y, z);
     m.rotation.set(o.rx || 0, o.ry || 0, o.rz || 0);
     if (o.scale) m.scale.set(...o.scale);
@@ -147,7 +95,7 @@ export class Builder {
       else { w *= s; d *= s; }
     }
     if (this.vis && !o.noVis) {
-      if (o.tex && !o.rep && o.texScale !== 0) o = { ...o, rep: [Math.max(1, Math.round(w / (o.texScale || 3))), Math.max(1, Math.round(d / (o.texScale || 3)))] };
+      if (o.tex && !o.rep && o.texScale !== 0 && !TP_KINDS.has(o.tex)) o = { ...o, rep: [Math.max(1, Math.round(w / (o.texScale || 3))), Math.max(1, Math.round(d / (o.texScale || 3)))] };
       mesh = this.mesh(new THREE.BoxGeometry(w, h, d), o, x, y, z);
     }
     if (this.phys && !o.noPhys) body = this.body(new CANNON.Box(new CANNON.Vec3(w / 2, h / 2, d / 2)), o, x, y, z);
