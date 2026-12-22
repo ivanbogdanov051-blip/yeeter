@@ -50,7 +50,7 @@ export class Sim {
     this.actors = []; this.objs = []; this.nextObjId = 1; this.respawnQ = [];
     this.hitQ = []; this.boomQ = [];
     this.phase = this.lobby ? 'play' : 'intro';
-    this.introLen = this.lobby ? 0 : 3.5;
+    this.introLen = this.lobby ? 0 : 7; // a "get ready" look at the map, then 5-4-3-2-1
     this.timeLimit = MODES[modeId]?.time ?? 0;
     this.elim = []; this.finish = [];
     this.slowmo = 0; this.lastCount = 4;
@@ -217,7 +217,8 @@ export class Sim {
     this.t += dt; this.tick++;
     if (this.phase === 'intro') {
       const left = Math.ceil(this.introLen - this.t);
-      if (left !== this.lastCount && left >= 0) { this.lastCount = left; if (left > 0) this.fx('count', left); }
+      if (!this.readyShown && this.t >= 0.4) { this.readyShown = true; this.fx('count', -1); }
+      if (left !== this.lastCount && left >= 0) { this.lastCount = left; if (left > 0 && left <= 5) this.fx('count', left); }
       if (this.t >= this.introLen) { this.phase = 'play'; this.fx('count', 0); }
     }
     this.playT = Math.max(0, this.t - this.introLen);
@@ -445,7 +446,7 @@ export class Sim {
     }
     if (!a.fchg && !a.chg && !a.holding && a.cd.fany <= 0) for (let i = 0; i < fs.length; i++) {
       const ff = fs[i]; if (!ff || ff.passive || !(inp.pressed & FORGE_BITS[i]) || a.cd['forge' + i] > 0) continue;
-      if (ff.chg) { a.fchg = { i, t: 0 }; a.fanim = { k: 'hold', t0: this.t, dur: 99, alt: 0 }; const p = a.ctrl.position; this.fx('fchg', a.id, p.x, p.y, p.z, ff.color); }
+      if (ff.chg) { a.fchg = { i, t: 0 }; a.fanim = { k: ff.weapon ? 'wind' : 'hold', t0: this.t, dur: 99, alt: 0 }; const p = a.ctrl.position; this.fx('fchg', a.id, p.x, p.y, p.z, ff.color, i, ff.weapon || ''); }
       else this.forgeUse(a, i, 1);
       break;
     }
@@ -1828,6 +1829,12 @@ export class Sim {
       } else if (fa.k === 'hold') {
         // holding a chargeable attack: gather it in, shaking harder the longer you hold
         const k = Math.min(1, e / 0.6), q = Math.min(1, e / 1.2); T.crouch = 0.3 * k; T.aLx = T.aRx = 0.7 * k; T.aLe = T.aRe = 1.4 * k; T.aLz = T.aRz = 0.3; T.lean = 0.15; T.twist = Math.sin(e * 55) * 0.1 * q; T.lLx = -0.35; T.lRx = 0.35;
+      } else if (fa.k === 'wind') {
+        // charging a weapon attack: the weapon drawn right back over the shoulder, body coiled, free hand out front,
+        // trembling harder the longer you hold (the swing then whips round from here)
+        const k = Math.min(1, e / 0.35), q = Math.min(1, e / 1.2), tr = Math.sin(e * 48) * 0.06 * q;
+        T.aRx = -2.5 * k; T.aRz = 0.55 * k; T.aRe = 1.25 * k; T.aLx = -1.1 * k; T.aLz = 0.35; T.aLe = 0.3;
+        T.twist = 0.85 * k + tr; T.crouch = 0.22 * k + 0.06 * q; T.lean = -0.08 * k; T.head = 0.1; T.lLx = -0.45 * k; T.lRx = 0.4 * k; T.lLk = T.lRk = 0.35 * k;
       } else if (fa.k === 'charge') {
         // crouch and gather it in (shaking), then both hands thrust forward
         if (u < 0.68) { const k = u / 0.68; T.crouch = 0.3 * k; T.aLx = T.aRx = 0.7 * k; T.aLe = T.aRe = 1.4 * k; T.aLz = T.aRz = 0.3; T.lean = 0.15; T.twist = Math.sin(e * 55) * 0.07 * k; T.lLx = -0.35; T.lRx = 0.35; }
@@ -2197,6 +2204,7 @@ export class Sim {
     if (a.state === 'fin') f |= F.FIN;
     if (a.holding) f |= F.HOLD;
     if (a.chg) f |= F.CHG | (CHG_KIND[a.chg] << 13);
+    else if (a.fchg) f |= F.CHG; // charging a forged attack (the client knows which from its 'fchg' event)
     if (a.heldBy) f |= F.HELD;
     if (a.grounded) f |= F.GROUND;
     if (a.dashT > 0) f |= F.DASH;
@@ -2219,7 +2227,7 @@ export class Sim {
     for (const a of this.actors) {
       dv.setUint8(o, a.id); o += 1;
       dv.setUint16(o, this.flags(a)); o += 2;
-      const ct = a.chg ? Math.min(1, a.chgT / (a.chg === 'throw' ? 1.1 : a.chg === 'push' ? 0.9 : a.chg === 'kick' ? 0.8 : 1)) : 0;
+      const ct = a.chg ? Math.min(1, a.chgT / (a.chg === 'throw' ? 1.1 : a.chg === 'push' ? 0.9 : a.chg === 'kick' ? 0.8 : 1)) : a.fchg ? Math.min(1, a.fchg.t / 1.2) : 0;
       dv.setUint8(o, Math.round(ct * 255)); o += 1;
       dv.setUint8(o, (a.fire > 0 ? 1 : 0) | (a.inHill ? 2 : 0) | (a.slideT > 0 ? 4 : 0) | (a.hang ? 8 : 0) | (a.shieldT > 0 ? 16 : 0) | (a.jetOn ? 32 : 0) | (a.frozen > 0 ? 64 : 0) | (a.blowOn ? 128 : 0)); o += 1;
       dv.setUint8(o, (a.rageT > 0 ? 1 : 0) | (a.zom ? 2 : 0) | (a.id === this.bountyId ? 4 : 0) | (a.hideT > 0 ? 8 : 0) | (a.team === 0 ? 16 : a.team === 1 ? 32 : 0)

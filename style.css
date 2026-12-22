@@ -154,8 +154,15 @@ input#code { text-transform: uppercase; letter-spacing: 4px; flex: 1; min-width:
 #cross { position: absolute; left: 50%; top: 50%; width: 0; height: 0; }
 #cross i { position: absolute; width: 6px; height: 6px; border-radius: 50%; left: -3px; top: -3px; background: rgba(255,255,255,.9); box-shadow: 0 0 0 2px rgba(0,0,0,.3); transition: all .12s; }
 #cross.grab i { width: 22px; height: 22px; left: -11px; top: -11px; background: transparent; border: 3px solid var(--mint); box-shadow: 0 0 0 1px rgba(0,0,0,.3); }
-#charge { position: absolute; left: 50%; top: calc(50% + 30px); width: 90px; height: 6px; margin-left: -45px; border-radius: 3px; background: rgba(0,0,0,.4); overflow: hidden; opacity: 0; transition: opacity .1s; }
-#charge i { display: block; height: 100%; width: 0; background: linear-gradient(90deg, #fff, var(--sun), var(--coral)); }
+#charge { position: absolute; left: 50%; top: calc(50% + 30px); width: 90px; height: 6px; margin-left: -45px; border-radius: 3px; background: rgba(0,0,0,.4); opacity: 0; transition: opacity .1s; pointer-events: none; }
+#charge i { display: block; height: 100%; width: 0; border-radius: 3px; background: linear-gradient(90deg, #fff, var(--sun), var(--coral)); }
+#charge b { display: none; position: absolute; left: 50%; bottom: 13px; transform: translateX(-50%); white-space: nowrap; font-family: 'Lilita One'; font-weight: normal; font-size: 14px; color: #fff; text-shadow: 0 2px 0 rgba(0,0,0,.45), 0 0 8px var(--fc); }
+#charge.forge { width: 140px; height: 10px; margin-left: -70px; border-radius: 5px; background: rgba(0,0,0,.5); box-shadow: 0 0 0 1.5px rgba(255,255,255,.55), 0 0 10px var(--fc); }
+#charge.forge i { border-radius: 5px; background: linear-gradient(90deg, #fff, var(--fc)); }
+#charge.forge b { display: block; }
+#charge.forge.max i { animation: chgmax .25s ease-in-out infinite alternate; }
+#charge.forge.max b { color: var(--sun); font-size: 16px; }
+@keyframes chgmax { from { filter: brightness(1); } to { filter: brightness(1.7); } }
 #charge.on { opacity: 1; }
 #wallet { position: absolute; left: max(14px, var(--safe-l)); top: max(12px, var(--safe-t)); font-family: 'Lilita One'; font-size: 20px; color: var(--sun); text-shadow: 0 2px 0 rgba(0,0,0,.35); }
 #hint { position: absolute; left: 50%; bottom: max(18px, calc(var(--safe-b) + 10px)); transform: translateX(-50%); font-size: 13.5px; background: var(--glass); padding: 6px 12px; border-radius: 999px; color: #eee; white-space: nowrap; }
@@ -166,7 +173,7 @@ input#code { text-transform: uppercase; letter-spacing: 4px; flex: 1; min-width:
 #big { position: absolute; top: 38%; left: 50%; transform: translate(-50%, -50%); font-family: 'Lilita One'; font-size: clamp(40px, 9vw, 96px); text-align: center; text-shadow: 0 5px 0 rgba(0,0,0,.3); opacity: 0; white-space: nowrap; }
 #big small { display: block; font-family: Nunito; font-size: 16px; font-weight: 800; text-shadow: 0 2px 6px #000; }
 #big.on { animation: bigPop 1.3s ease-out forwards; }
-#big.count { color: #fff; } #big.go { color: var(--mint); } #big.bad { color: var(--coral); font-size: clamp(30px, 6vw, 64px); } #big.good { color: var(--sun); }
+#big.count { color: #fff; } #big.ready { color: var(--sun); font-size: clamp(34px, 7vw, 76px); } #big.ready.on { animation-duration: 1.6s; } #big.ready small { font-size: 19px; color: #fff; } #big.go { color: var(--mint); } #big.bad { color: var(--coral); font-size: clamp(30px, 6vw, 64px); } #big.good { color: var(--sun); }
 @keyframes bigPop { 0% { opacity: 0; transform: translate(-50%,-50%) scale(2); } 15% { opacity: 1; transform: translate(-50%,-50%) scale(1); } 75% { opacity: 1; } 100% { opacity: 0; transform: translate(-50%,-60%) scale(1); } }
 @keyframes pop { from { transform: translateX(-50%) scale(1.4); } }
 #pops { position: absolute; top: 60%; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 4px; }

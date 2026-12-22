@@ -371,9 +371,16 @@ export class UI {
   frame(client, dt) {
     if (this.app.attract) return;
     const me = client.me();
-    const chg = me && (me.flags & F.CHG) ? me.chg : 0;
-    $('charge').classList.toggle('on', chg > 0);
-    $('charge').firstElementChild.style.width = (chg * 100) + '%';
+    const chg = me && (me.flags & F.CHG) ? me.chg : 0, fc = chg > 0 && client.fchgs?.get(client.myId), bar = $('charge');
+    bar.classList.toggle('on', chg > 0);
+    bar.classList.toggle('forge', !!fc); bar.classList.toggle('max', chg >= 0.99);
+    bar.firstElementChild.style.width = (chg * 100) + '%';
+    if (fc) {
+      // a forged attack charging: a bigger bar in the attack's own colour, with its name (and MAX! when it's full)
+      bar.style.setProperty('--fc', fc.col);
+      const nm = client.players.get(client.myId)?.forges?.[fc.slot]?.name || 'Charge', lbl = chg >= 0.99 ? 'MAX!' : nm;
+      if (bar.lastElementChild.textContent !== lbl) bar.lastElementChild.textContent = lbl;
+    }
     const locked = !!document.pointerLockElement;
     // one short, contextual hint at a time
     const T = isTouch, f = me ? me.flags : 0;
@@ -406,7 +413,7 @@ export class UI {
     if (this.app.attract) return;
     const b = $('big'); b.className = cls || ''; b.innerHTML = esc(text) + (sub ? `<small>${esc(sub)}</small>` : '');
     void b.offsetWidth; b.classList.add('on');
-    clearTimeout(this._bigT); this._bigT = setTimeout(() => b.classList.remove('on'), cls === 'bad' ? 2600 : 1300);
+    clearTimeout(this._bigT); this._bigT = setTimeout(() => b.classList.remove('on'), cls === 'bad' ? 2600 : cls === 'ready' ? 1600 : 1300);
   }
   pop(text, cls = '') {
     if (this.app.attract) return;

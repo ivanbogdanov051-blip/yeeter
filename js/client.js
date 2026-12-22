@@ -7,7 +7,7 @@ import { FX } from './fx.js';
 import { makeWeapon, freeWeapon, WEAPON_FLIGHT } from './weapons.js';
 import { steerVec } from './forge.js';
 const TRAP_GEO = new THREE.CylinderGeometry(0.42, 0.5, 0.12, 14), TRAP_CAP = new THREE.SphereGeometry(0.12, 10, 8);
-import { F, OBJ_BY_ID, OBJ, MOVES, TEAM_COLORS, SNAP_EVERY, mulberry } from './config.js';
+import { F, MODES, OBJ_BY_ID, OBJ, MOVES, TEAM_COLORS, SNAP_EVERY, mulberry } from './config.js';
 
 const tq = new THREE.Quaternion(), tq2 = new THREE.Quaternion(), tv = new THREE.Vector3(), tv2 = new THREE.Vector3();
 const UPV = new THREE.Vector3(0, 1, 0), tv3 = new THREE.Vector3(), tv4 = new THREE.Vector3();
@@ -231,6 +231,43 @@ export class Client {
     this.fprojs = new Map(); this.forbits = []; this.ftraps = new Map(); this.fprops = new Map();
   }
   // the forged weapon in your hand while you use it (in the lower right arm, sticking out of the fist)
+  // charging a forged attack: your weapon out and glowing brighter, energy pulled in to your hands, rings tightening
+  // at your feet, and a flash (with "MAX!") once it's fully charged
+  chargeFx(id, v, st, P, dt, fc) {
+    const c = st.chg, col = fc.c, fx = this.fx, pf = this.players.get(id)?.forges?.[fc.slot], wpn = fc.weapon || pf?.weapon;
+    const hx = P[18], hy = P[19], hz = P[20]; // right forearm (the weapon hand)
+    if (wpn) {
+      this.holdWeapon(id, wpn, pf?.color || fc.col, 0.3);
+      const h = this.fprops.get(id);
+      if (h && !h.glow) {
+        h.glow = new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }); h.glow.userData.own = true;
+        const ms = []; h.g.traverse(o => { if (o.isMesh && !o.userData.shell) ms.push(o); });
+        h.shells = ms.map(m => { const s = new THREE.Mesh(m.geometry, h.glow); s.userData.shell = true; s.scale.setScalar(1.3); s.renderOrder = 4; m.add(s); return s; });
+      }
+      if (h?.glow) {
+        h.g.scale.setScalar(0.85 * (1 + 0.35 * c)); // the weapon swells as it charges
+        h.glow.opacity = 0.35 + 0.6 * c + (c > 0.98 ? Math.sin(this.t * 26) * 0.2 : 0);
+        if (h.shells.length && Math.random() < 0.35 + c) { h.shells[Math.floor(Math.random() * h.shells.length)].getWorldPosition(tv); fx.sparks(tv.x, tv.y, tv.z, 1, Math.random() < 0.3 ? '#ffffff' : col, 1 + 2.5 * c, 0.3, 0.09, 1); }
+      }
+    }
+    // energy streaming in from all around to the hands
+    const n = Math.random() < 0.5 + c ? (c > 0.6 ? 2 : 1) : 0;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * 6.28, b = (Math.random() - 0.3) * 1.6, r = 1.3 + Math.random() * 0.6, sx = P[3] + Math.cos(a) * r, sy = P[4] + b, sz = P[5] + Math.sin(a) * r, L = 0.32;
+      fx.norm.add(sx, sy, sz, (hx - sx) / L, (hy - sy) / L, (hz - sz) / L, L, 0.12 + 0.12 * c, 0.05, col, 0, 0, 0.9);
+    }
+    if ((fc.ring -= dt) <= 0) { fc.ring = 0.32 - 0.14 * c; fx.ring(P[0], P[1] - 0.85, P[2], 0.6 + 0.9 * (1 - c), col, 0.3, 0.4 + 0.4 * c); }
+    if (c >= 0.99 && !fc.full) {
+      fc.full = true;
+      fx.ring(P[0], P[1] - 0.85, P[2], 2, col, 0.45, 0.9); fx.ring(P[3], P[4], P[5], 1.2, '#ffffff', 0.25); fx.sparks(hx, hy, hz, 18, col, 4, 0.4, 0.14, 0);
+      if (id === this.myId) this.app.sfx.play('ding', null, 1.5); // (the charge bar says MAX!)
+    }
+  }
+  endCharge(id) {
+    this.fchgs?.delete(id);
+    const h = this.fprops.get(id);
+    if (h?.glow) { for (const s of h.shells) s.removeFromParent(); h.glow.dispose(); h.glow = null; h.shells = null; h.g.scale.setScalar(0.85); }
+  }
   holdWeapon(who, kind, col, dur) {
     const v = this.views.get(who); if (!v || !kind) return;
     let h = this.fprops.get(who);
@@ -502,10 +539,13 @@ export class Client {
     const hs = Math.hypot(vs.vel.x, vs.vel.z);
     // charging glow & swirl at hands
     let flash = 0;
+    const fch = (f & F.CHG) && this.fchgs?.get(id);
+    if (!fch && this.fchgs?.has(id)) this.endCharge(id);
+    if (fch) this.chargeFx(id, v, st, P, dt, fch);
     if (f & F.CHG) {
       const c = st.chg;
-      flash = c * 0.5 + (c > 0.98 ? Math.sin(this.t * 30) * 0.2 : 0);
-      const col = new THREE.Color().setHSL(0.15 - c * 0.15, 1, 0.6 + (1 - c) * 0.3);
+      flash = (fch ? 0.08 : 0.5) * c + (c > 0.98 ? Math.sin(this.t * 30) * (fch ? 0.05 : 0.2) : 0); // a forged charge: the weapon glows instead of the body
+      const col = fch ? fch.c : new THREE.Color().setHSL(0.15 - c * 0.15, 1, 0.6 + (1 - c) * 0.3);
       for (const i of [4, 6]) {
         const ang = this.t * 12 + i, r = 0.25;
         if (Math.random() < 0.3 + c) this.fx.trail(P[i * 3] + Math.cos(ang) * r, P[i * 3 + 1] - 0.1, P[i * 3 + 2] + Math.sin(ang) * r, col, 0.2 + c * 0.35, 0.3);
@@ -870,7 +910,11 @@ export class Client {
       case 'lap': if (e[4] === this.myId) { sfx.play('ding'); ui.pop('🏁 FINAL LAP!', 'gold'); } break;
       case 'finish': fx.confetti(e[1], e[2], e[3], 80); if (e[4] === this.myId) { sfx.play('win'); ui.big(`FINISHED #${e[5]}!`, '', 'good'); } break;
       case 'bombpass': sfx.play('pop', P(1)); if (e[4] === this.myId) ui.pop('💣 YOU HAVE THE BOMB! PASS IT!', 'bad'); else this.text('HOT POTATO!', e[1], e[2] + 1.5, e[3], 'hot'); break;
-      case 'count': if (e[1] > 0) { ui.big(String(e[1]), '', 'count'); sfx.play('count'); } else { ui.big('GO!', '', 'go'); sfx.play('go'); } break;
+      case 'count': if (e[1] < 0) {
+        // the round is about to start: which mode, and in a team mode whose side you're on
+        const md = MODES[this.mode], t = this.hud?.tm?.[this.myId];
+        ui.big('GET READY', (md ? md.icon + ' ' + md.name : '') + (md?.team && t != null ? ` · you're on ${t ? '🔵 Blue' : '🔴 Red'}` : ''), 'ready');
+      } else if (e[1] > 0) { ui.big(String(e[1]), '', 'count'); sfx.play('count'); } else { ui.big('GO!', '', 'go'); sfx.play('go'); } break;
       case 'ann': ui.announce(e[1], e[2]); if (/MAYDAY|LAVA|STORM|TORNADO|MIDNIGHT/.test(e[1])) sfx.play('alarm'); else if (/MUSIC|LASER/.test(e[1])) sfx.play('whistle'); else if (/TURBULENCE/.test(e[1])) this.shake = Math.max(this.shake, 0.5); break;
       case 'shake': this.shake = Math.max(this.shake, e[1]); break;
       case 'buy': if (e[1] === this.myId) sfx.play('buy'); break;
@@ -957,6 +1001,7 @@ export class Client {
       case 'fcast': {
         // the attack's name and a flourish for the move
         const [, who, x, y, z, anim, col, slot, big] = e, pf = this.players.get(who)?.forges?.[slot | 0], nm = pf?.name;
+        this.endCharge(who);
         if (nm) this.text(nm.toUpperCase() + '!', x, y + 2.6, z, 'big hot');
         if (big) { this.text('CHARGED!', x, y + 3.3, z, 'hot'); fx.ring(x, y + 1, z, 2.2, col, 0.5, 0.8); }
         if (who === this.myId && pf) this.fcdEnd[slot | 0] = performance.now() / 1000 + pf.cd;
@@ -974,7 +1019,7 @@ export class Client {
         sfx.play(anim === 'leap' || anim === 'flip' ? 'jump' : 'dash', [x, y, z], 0.8);
         break;
       }
-      case 'fchg': { const [, who, x, y, z, col] = e; fx.ring(x, y - 0.8, z, 1.1, col, 0.5, 0.7); fx.sparks(x, y, z, 10, col, 2, 0.6, 0.14, 3); if (who === this.myId) this.text('CHARGING…', x, y + 1.6, z); sfx.play('pad', [x, y, z], 0.5); break; }
+      case 'fchg': { const [, who, x, y, z, col, slot, weapon] = e; (this.fchgs || (this.fchgs = new Map())).set(who, { col, c: new THREE.Color(col), slot: slot | 0, weapon: weapon || '', full: false, ring: 0 }); fx.ring(x, y - 0.8, z, 1.1, col, 0.5, 0.7); fx.sparks(x, y, z, 10, col, 2, 0.6, 0.14, 3); sfx.play('pad', [x, y, z], 0.5); break; }
       case 'fcombo': { const [, , x, y, z, n, col] = e; this.text('×' + n + '!', x, y + 0.4, z, 'hot'); fx.sparks(x, y - 0.4, z, 8, col, 3, 0.3, 0.14, 0); break; }
       case 'fclone': { const [, who, dx, dz, dur, col] = e; this.addGhost(who, 'clone', dx, dz, dur, col); sfx.play('pop', null, 1.2); break; }
       case 'fdecoy': {

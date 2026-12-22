@@ -71,7 +71,7 @@ You can add extras by typing them or tapping the chips under the text box:
 - **a trick:** ghost **clones** copy the attack (2, or as many as you say); a **decoy** makes you invisible and leaves a fake you that blows up when someone comes close; or a **combo** fires it 2–3 times in a row.
 - **a pattern:** rain (5 spots), fan, cross, star (8 directions), spiral, a line of blasts, or surround the target.
 - **power options**, which can be combined ("chargeable sword swing", "chargeable teleport punch that makes lightning"):
-  - **chargeable:** hold the key to charge, then let go. A full charge (about 1.2 s) hits much harder and says CHARGED!.
+  - **chargeable:** hold the key to charge, then let go. A full charge (about 1.2 s) hits much harder and says CHARGED!. While you charge, a bar under your crosshair fills in the attack's colour with its name (MAX! when it's full). A weapon attack draws the weapon back over your shoulder, glowing and growing as it charges, with energy streaming into your hand and rings tightening at your feet.
   - **teleport:** you blink up to whoever you're aiming at (or 8 m ahead), then the attack goes off. It stops at walls and needs floor to land on.
   - **effect on hit:** "makes lightning", "on hit explosion", "freezes", "sets on fire" or "geyser". Something extra happens wherever it hits someone, such as a sword swing that calls down lightning.
   - **passive:** "you always have a sword and your pushes are now swings". You carry the weapon all the time, and your push becomes the attack (no key needed). While it cools down, a push is a normal push.
@@ -121,6 +121,7 @@ Everything is free. Click **🎨 Look** in the main menu (or open the **Style** 
 - Maps are big at the start and fall apart over the round. After about 20 seconds (about 30 in other modes), the outer floor slabs start to crumble: a slab shakes and glows red, then drops. In FFA this speeds up until only the core is left. Other modes stop at half, and keep the slabs under spawns, hills and checkpoints. Races don't crumble at all.
 - TNT blows holes straight through the floor. Meteors and lava bombs wear it down more slowly.
 - Chaos events hit about every 30 to 45 seconds: low gravity, hurricane, butter floor, hyper speed, airstrike or earthquake.
+- Each round starts with a 7-second look at the map: GET READY (with the mode, and in team modes which side you're on), then 5-4-3-2-1.
 - Momentum matters: sprinting into slower players knocks them back, big drops knock you over, and running throws go further. Running into a shove or an attack hits harder and carries your speed into them.
 - Bodies react to hits: a medium hit makes you stagger the way it pushed you, arms flailing, and a second hit while you're reeling floors you much more easily. Standing right at an edge makes you teeter with your arms going round, and a small shove takes you over. When you're knocked down, your head and arms fly further than your legs, so bodies fold and tumble.
 - Landing from a big jump or fall while running turns into a forward roll that keeps most of your speed.
