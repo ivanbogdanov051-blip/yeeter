@@ -3,13 +3,14 @@ import { MAPS, VOTE_MAPS } from './maps.js';
 import { MODES, UPGRADES, MOVES, UP_COST, UP_MAX, F, upCost, ACC, ACC_SLOTS } from './config.js';
 import { isTouch } from './input.js';
 import { forgeAttack, describeForge, FORGE_COST, REFORGE_COST, FORGE_MAX } from './forge.js';
-const FORGE_IDEAS = ['giant fire tornado that sucks people in', 'laser beam of lightning', 'meteor strike from the sky', 'ice dragon breath', 'banana dash', 'black hole', 'rocket uppercut', 'toxic slime wave'];
+const FORGE_IDEAS = ['fire tornado', 'lightning laser', 'meteor strike', 'ice breath', 'black hole', 'banana dash'];
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const CAUSE_IC = { lava: '🔥', water: '💦', fall: '💨', space: '🌌', bomb: '💣' };
 const kb = (k) => `<kbd>${k}</kbd>`;
 // how to use a move on a phone (the rest just have their own icon button)
+const SHAPE_SHORT = { ring: 'Burst', cone: 'Cone', beam: 'Beam', strike: 'Sky strike', dash: 'Dash', vortex: 'Vortex' };
 const TOUCH_USE = { djump: 'tap ⤒ again in the air', glide: 'hold ⤒ while falling', pound: 'tap ⤓ in the air', kick: 'hold the 🦶 button, let go to kick', clap: 'hold the 👏 button, let go to clap', jet: 'hold the 🎒 button', blower: 'hold the 🍃 button', forge: 'tap the ⭐ button' };
 // accessory picker (menu + Style tab): one row of buttons per slot
 export function renderStyle(el, acc, onPick) {
@@ -91,7 +92,12 @@ export class UI {
       const d = UPGRADES[k], lv = me?.up[k] || 0, c = upCost(lv), max = lv >= UP_MAX;
       return `<button class="card item ${max ? 'owned' : money < c || !shopOpen ? 'cant' : ''}" data-up="${k}" title="${esc(d.desc)}"><span class="ic">${d.icon}</span><span class="nm">${d.name}</span><span class="lv">${Array.from({ length: UP_MAX }, (_, i) => `<i class="${i < lv ? 'f' : ''}"></i>`).join('')}</span><span class="cost">${max ? 'MAX' : '$' + c}</span></button>`;
     }).join('');
-    $('moves').innerHTML = Object.keys(MOVES).map(k => {
+    // the Attack Forge gets its own banner at the top of the shop instead of hiding at the end of the moves
+    const fOwn = !!me?.moves.includes('forge'), fb = $('forgeBanner');
+    fb.className = 'fbanner' + (this.sel === 'forge' ? ' on' : '') + (!fOwn && shopOpen && money >= FORGE_COST ? ' ready' : '');
+    fb.innerHTML = `<span class="ic">⭐</span><span class="t"><b>Attack Forge</b><small>${fOwn ? esc(me.forge?.name || 'Your own attack') : 'Make your own attack'}</small></span><span class="cost">${fOwn ? 'Edit' : '$' + FORGE_COST}</span>`;
+    fb.onclick = () => { if (this.sel !== 'forge') { this.sel = 'forge'; this.app.sfx.play('click'); this.renderPanel(); } $('forgeIn')?.focus(); };
+    $('moves').innerHTML = Object.keys(MOVES).filter(k => k !== 'forge').map(k => {
       const d = MOVES[k], own = me?.moves.includes(k);
       return `<button class="card item ${own ? 'owned' : money < d.cost || !shopOpen ? 'cant' : ''}" data-mv="${k}" title="${esc(d.desc)}"><span class="ic">${d.icon}</span><span class="nm">${d.name}</span><span class="key">${isTouch ? '' : esc(d.key)}</span><span class="cost">${own ? '✓' : '$' + d.cost}</span></button>`;
     }).join('');
@@ -109,10 +115,10 @@ export class UI {
   renderForge(me, money, shopOpen) {
     const box = $('shopInfo'), own = !!me?.moves.includes('forge'), cost = own ? REFORGE_COST : FORGE_COST;
     if (!box.querySelector('#forgeIn')) {
-      box.innerHTML = `<span class="ic">⭐</span><div class="txt forge"><b>Attack Forge</b><p>Describe your own attack. The game reads it and builds a balanced attack from it (no internet needed).</p>
-        <textarea id="forgeIn" maxlength="${FORGE_MAX}" placeholder="e.g. a giant fire tornado that sucks people in"></textarea>
-        <div class="fideas">Ideas: ${FORGE_IDEAS.map(t => `<button data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>
-        <div id="forgePrev" class="fprev"></div><small id="forgeUse"></small></div><button class="btn buyb" id="forgeBuy"></button>`;
+      box.innerHTML = `<div class="fhead"><span class="ic">⭐</span><div><b>Attack Forge</b><p>Type an attack. The game builds it for you.</p></div></div>
+        <textarea id="forgeIn" maxlength="${FORGE_MAX}" rows="2" placeholder="e.g. fire tornado that sucks people in"></textarea>
+        <div class="fideas">${FORGE_IDEAS.map(t => `<button data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+        <div id="forgePrev" class="fprev"></div><small id="forgeUse"></small><button class="btn buyb" id="forgeBuy"></button>`;
       const inp = $('forgeIn'); inp.value = this.forgeText || '';
       inp.oninput = () => { this.forgeText = inp.value; this.renderForge(this.me, this.me?.money ?? 0, this.lob?.phase !== 'round'); };
       inp.addEventListener('keydown', (e) => e.stopPropagation());
@@ -120,9 +126,12 @@ export class UI {
       $('forgeBuy').onclick = () => this.buyForge();
     }
     const text = (this.forgeText || '').trim(), f = text.length >= 2 ? forgeAttack(text) : null, cur = me?.forge;
-    const line = (x, lbl) => `<b>${esc(lbl)}${x.icon} ${esc(x.name)}</b>${describeForge(x).map(l => `<span>${esc(l)}</span>`).join('')}`;
-    $('forgePrev').innerHTML = (f ? line(f, own ? 'New: ' : '') + (f.guessed ? '<span>(no keywords found, so it picked for you. Try words like fire, laser, tornado, meteor, pull…)</span>' : '') : '<span>Type a description to see your attack.</span>')
-      + (cur ? `<hr style="border:0;border-top:1px solid rgba(255,255,255,.15);margin:6px 0">${line(cur, 'Yours now: ')}` : '');
+    // short preview: name, what it does, then the numbers as small chips
+    const line = (x, lbl) => { const r = x.shape === 'beam' || x.shape === 'dash' ? x.range : x.radius;
+      return `<b>${lbl ? `<em>${esc(lbl)}</em>` : ''}${x.icon} ${esc(x.name)}</b><span>${esc(SHAPE_SHORT[x.shape] || x.shape)} · ${esc(describeForge(x)[1])}</span>`
+        + `<span class="chips"><i>💥 ${x.power}</i><i>📏 ${r} m</i><i>⏱ ${x.cd} s</i></span>`; };
+    $('forgePrev').innerHTML = (f ? line(f, own ? 'New' : '') + (f.guessed ? '<span class="dim">No keywords found, so it picked for you.</span>' : '') : '<span class="dim">Your attack shows up here.</span>')
+      + (cur ? `<hr>${line(cur, 'Yours')}` : '');
     $('forgeUse').textContent = 'Use: ' + (isTouch ? 'tap the ⭐ button' : 'U') + (own ? ' · you own this' : '');
     const why = !shopOpen ? 'Shop opens after the round' : money < cost ? `Need $${cost - money} more` : !f ? 'Describe it first' : '';
     const b = $('forgeBuy'); b.disabled = !!why; b.textContent = why || (own ? `Re-forge $${cost}` : `Forge it! $${cost}`);
@@ -137,6 +146,7 @@ export class UI {
   }
   renderInfo(me, money, shopOpen) {
     const box = $('shopInfo'), k = this.sel, up = UPGRADES[k], mv = MOVES[k], d = up || mv;
+    box.classList.toggle('forgebox', k === 'forge');
     if (k === 'forge') return this.renderForge(me, money, shopOpen);
     if (!d) { box.innerHTML = '<p class="hint">Tap an item to see what it does.</p>'; return; }
     let use, state, cost, can;

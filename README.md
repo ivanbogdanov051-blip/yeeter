@@ -33,7 +33,7 @@ The host picks one (or Random): **Free For All**, **King of the Hill**, **Race**
 - **🎯 Bounty Brawl:** everyone respawns. Knocking someone off scores 1 point, the leader carries a bounty worth 3, and falling off on your own costs 1. First to 15, or the most points when time runs out.
 - **🧟 Infection:** one or two players start as zombies. A zombie that holds a human for 1.3 s turns them, so mash Space to break free, or have a friend knock the zombie off you. Falling off also turns you. Humans who survive the 2 minutes win.
 
-## Attack Forge ($5000)
+## Attack Forge ($3000)
 Buy it in the shop and describe your own attack, for example "a giant fire tornado that sucks people in", "laser beam of lightning" or "meteor strike from the sky". The shop shows exactly what you'll get before you pay. Use it with **U**, or the ⭐ button on phones. Re-forging costs $300.
 
 The game builds the attack itself. There's no AI service and no internet needed, and it costs nothing to run. It reads keywords from your description to pick:

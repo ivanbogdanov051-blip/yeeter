@@ -3,7 +3,7 @@
 // then balances the numbers on a fixed budget so a custom attack is strong and flashy but never broken.
 // The same text always gives the same attack, so the shop preview matches what you buy.
 
-export const FORGE_COST = 5000, REFORGE_COST = 300, FORGE_MAX = 80;
+export const FORGE_COST = 3000, REFORGE_COST = 300, FORGE_MAX = 80;
 
 const ELEMENTS = {
   fire: { words: ['fire', 'flame', 'burn', 'lava', 'hot', 'inferno', 'magma', 'blaze', 'heat', 'ember', 'phoenix', 'rocket', 'explo'], color: '#ff6a1f', icon: '🔥', label: 'Fire', perk: 'sets them on fire' },
