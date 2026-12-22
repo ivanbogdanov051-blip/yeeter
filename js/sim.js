@@ -49,7 +49,7 @@ export class Sim {
     this.map.update?.(1 / 60, 0, this);
     // destruction & chaos events
     this.brk = this.B.brk; this.brkQ = []; this.broken = []; this.brkShape = new Map(); this.collapseQ = [];
-    this.initBreakables();
+    this.initBreakables(); this.initDecay();
     this.ev = null; this.evT = 26 + this.rng() * 10; this.evWind = { x: 0, z: 0 }; this.wind = { x: 0, z: 0 }; this.spdMul = 1; this.tracMul = 1;
   }
   fx(...e) { this.host.fx(e); }
@@ -133,8 +133,19 @@ export class Sim {
     else if (!on && a.partsIn) { for (const j of a.joints) this.world.removeConstraint(j); for (const p of a.parts) this.world.removeBody(p); a.partsIn = false; }
   }
   spawnPoint(idx) {
-    const s = this.map.spawns[((idx % this.map.spawns.length) + this.map.spawns.length) % this.map.spawns.length];
-    return this.map.xform ? this.map.xform(s) : s;
+    const S = this.map.spawns, n = S.length;
+    // once the floor starts falling apart, skip spawns that have nothing under them
+    const holes = !!this.broken?.length;
+    for (let k = 0; k < (holes ? n : 1); k++) {
+      const s = S[(((idx + k) % n) + n) % n], w = this.map.xform ? this.map.xform(s) : s;
+      if (!holes || this.groundAt(w[0], w[1] + 1.5, w[2], 5) !== null) return w;
+    }
+    const c = this.map.center; return [c[0], 2, c[1]];
+  }
+  groundAt(x, y, z, depth) {
+    rf.set(x, y, z); rt.set(x, y - depth, z); ray.reset();
+    this.world.raycastClosest(rf, rt, { collisionFilterMask: G.STATIC, skipBackfaces: true }, ray);
+    return ray.hasHit ? ray.hitPointWorld.y : null;
   }
   spawnActor(a, idx, at) {
     const p = at || this.spawnPoint(idx);
@@ -173,7 +184,7 @@ export class Sim {
     for (const a of this.actors) if (a.bot && (a.state === 'stand' || a.state === 'rag')) botThink(this, a, dt);
     for (const a of this.actors) this.updateActor(a, dt, frozen);
     this.updateObjs(dt);
-    if (this.phase === 'play') { this.envUpdate(dt); this.chaosUpdate(dt); }
+    if (this.phase === 'play') { this.envUpdate(dt); this.chaosUpdate(dt); this.decayUpdate(); }
     try { this.world.step(dt); } catch (e) { this.recover(e); }
     this.sanitize();
     this.processHits();
@@ -621,7 +632,7 @@ export class Sim {
     this.fx('clap', p.x, p.y + 0.4, p.z, r);
   }
   shockwave(a, x, y, z, r, pw, skip = null, byId = a ? a.id : null) {
-    this.blastBreak(x, y, z, r, pw * 1.5, byId);
+    this.blastBreak(x, y, z, r * 1.2, pw * 2.3, byId, 0.4);
     for (const o of this.actors) {
       if (o === a || o === skip || o.state === 'dead' || o.state === 'fin' || o.heldBy) continue;
       const p = this.chestPos(o), dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, p.y - y, dz);
@@ -844,7 +855,8 @@ export class Sim {
   }
   explode(x, y, z, r, pw, by, kind = 'tnt') {
     this.fx('boom', x, y, z, r, kind === 'lavabomb' ? 1 : kind === 'meteor' ? 2 : 0);
-    this.blastBreak(x, y, z, r * 1.15, kind === 'tnt' ? 60 : 40, by);
+    // TNT tears up everything; map hazards (meteors, lava bombs) mostly chip the floor so it wears down slowly
+    this.blastBreak(x, y, z, r * 1.45, kind === 'tnt' ? 100 : 55, by, kind === 'tnt' ? 1 : 0.45);
     for (const o of this.actors) {
       if (o.state === 'dead' || o.state === 'fin') continue;
       const p = this.chestPos(o), dx = p.x - x, dy = p.y - y + 0.8, dz = p.z - z, d = Math.hypot(p.x - x, p.y - y, p.z - z);
@@ -1325,25 +1337,30 @@ export class Sim {
       if (!e || e.dead) return;
       const ud = ev.body.ud; if (!ud) return;
       const imp = Math.abs(c.getImpactVelocityAlongNormal());
-      if (imp < 7) return;
+      if (imp < 5.5) return;
       let m = 0, by = null;
-      if (ud.kind === 'part') { const o = ud.actor; m = o.cannon ? 0.9 : 0.45; by = this.t - o.thrownT < 4 ? o.thrownBy : null; }
-      else if (ud.kind === 'obj') { m = clamp(OBJ[ud.obj.type].mass / 12, 0.3, 3); by = ud.obj.thrower; }
-      else if (ud.kind === 'ctrl') { const a = ud.actor; if (a.dashT <= 0 && a.kickT <= 0 && a.slideT <= 0) return; m = 0.8; by = a.id; }
+      if (ud.kind === 'part') { const o = ud.actor; m = o.cannon ? 1.5 : 0.8; by = this.t - o.thrownT < 4 ? o.thrownBy : null; }
+      else if (ud.kind === 'obj') { m = clamp(OBJ[ud.obj.type].mass / 9, 0.4, 4); by = ud.obj.thrower; }
+      else if (ud.kind === 'ctrl') { const a = ud.actor; if (a.dashT <= 0 && a.kickT <= 0 && a.slideT <= 0) return; m = 1.4; by = a.id; }
       else return;
-      this.brkQ.push([e, (imp - 6) * m, by]);
+      // floors shrug off people landing on them; walls, crates and rocks take the full hit
+      this.brkQ.push([e, (imp - 4.5) * m * (e.floor ? 0.35 : 1), by]);
     });
   }
   brkPos(e) {
     if (e.comp && e.comp.body) { _w.set(e.x, e.y, e.z); const p = e.comp.body.pointToWorldFrame(_w, _n); return [p.x, p.y, p.z]; }
     return [e.x, e.y, e.z];
   }
-  blastBreak(x, y, z, r, dmg, by) {
+  blastBreak(x, y, z, r, dmg, by, floorMul = 1) {
     for (const e of this.brk) {
       if (e.dead) continue;
-      const p = this.brkPos(e), d = Math.max(0, Math.hypot(p[0] - x, p[1] - y, p[2] - z) - e.r * 0.6);
-      if (d < r) this.damagePiece(e, dmg * (1 - (d / r) * 0.8), by);
+      const p = this.brkPos(e);
+      // floor tiles are wide and flat: measure to the slab's top, not its middle
+      const d = e.floor ? Math.max(0, Math.hypot(p[0] - x, p[2] - z) - Math.min(e.he[0], e.he[2]) * 0.9, Math.abs(p[1] + e.he[1] - y) - 0.4)
+        : Math.max(0, Math.hypot(p[0] - x, p[1] - y, p[2] - z) - e.r * 0.6);
+      if (d < r) this.damagePiece(e, dmg * (1 - (d / r) * 0.8) * (e.floor ? floorMul : 1), by);
     }
+    this.map.blast?.(x, y, z, r, dmg * floorMul, this);
   }
   damagePiece(e, dmg, by) {
     if (e.dead || !(dmg > 0)) return;
@@ -1361,7 +1378,7 @@ export class Sim {
     this.broken.push(e.i);
     this.fx('break', e.i, p[0], p[1], p[2], e.r, e.color);
     // chunks of rubble you can pick up and throw
-    const n = clamp(Math.round(e.vol / 1.3), 1, 3);
+    const n = e.floor ? 0 : clamp(Math.round(e.vol / 1.1), 1, 4);
     for (let k = 0; k < n && this.objs.length < 56; k++) {
       const an = this.rng() * Math.PI * 2;
       this.spawnObj('rubble', p[0] + Math.sin(an) * e.r * 0.35, p[1] + 0.25 * k, p[2] + Math.cos(an) * e.r * 0.35, Math.sin(an) * 3, 2.5 + this.rng() * 2, Math.cos(an) * 3, { life: 20 });
@@ -1372,6 +1389,52 @@ export class Sim {
       if (a.hang && a.state === 'stand' && Math.hypot(a.ctrl.position.x - p[0], a.ctrl.position.z - p[2]) < e.r + 1.4) { a.hang = null; a.cd.hang = 0.4; }
     }
     for (const j of e.above) { j.below = j.below.filter(x => x !== e); if (!j.below.length && !j.dead) this.collapseQ.push([j, this.t + 0.12 + this.rng() * 0.1]); }
+  }
+
+  // ---------------------------------------------------------------- the map falls apart
+  // Floor tiles (breakables flagged `floor`) crumble away over the round, outermost first. Tiles under
+  // spawns, hills and checkpoints stay (except in FFA, where nobody respawns), so every mode stays playable.
+  initDecay() {
+    this.crumbling = [];
+    const tiles = this.brk.filter(e => e.floor);
+    // races need their route intact: there the floor only breaks where something blows it up
+    if (this.lobby || this.modeId === 'race' || !tiles.length) { this.decay = null; return; }
+    const m = this.map, ffa = this.modeId === 'ffa', c = m.center;
+    const keep = [...(ffa ? [] : m.spawns), ...(this.modeId === 'koth' ? m.hills : []), ...(this.modeId === 'race' ? m.cps : [])];
+    for (const e of tiles) {
+      e.ord = Math.hypot(e.x - c[0], e.z - c[1]);
+      const reach = Math.max(e.he[0], e.he[2]) + 1;
+      e.keep = !!e.core || keep.some(p => Math.hypot(p[0] - e.x, p[2] - e.z) < reach + (p[3] || 0) * 0.6);
+    }
+    const list = tiles.filter(e => !e.keep);
+    this.decay = list.length ? { list, total: list.length, next: m.decayStart ?? (ffa ? 20 : 32), started: false } : null;
+  }
+  decayUpdate() {
+    for (let i = this.crumbling.length - 1; i >= 0; i--) {
+      const e = this.crumbling[i];
+      if (e.dead) this.crumbling.splice(i, 1);
+      else if (this.t >= e.fallT) { this.crumbling.splice(i, 1); this.breakPiece(e); }
+    }
+    const D = this.decay; if (!D || this.playT < D.next) return;
+    const ffa = this.modeId === 'ffa';
+    const left = D.list.filter(e => !e.dead && !e.fallT);
+    if (!left.length || (!ffa && left.length <= D.total * 0.5)) { this.decay = null; return; }
+    if (!D.started) { D.started = true; this.announce('🧱 THE MAP IS CRUMBLING', 'Stay away from the edges!'); }
+    const el = this.playT - (D.t0 ??= this.playT);
+    D.next = this.playT + (ffa ? Math.max(0.55, 2.3 - el * 0.02) : 3.4);
+    const n = ffa && el > 45 && left.length > 6 ? 2 : 1;
+    for (let k = 0; k < n && left.length; k++) {
+      let best = 0, bs = -1e9;
+      for (let j = 0; j < left.length; j++) { const s = left[j].ord + this.rng() * 7 * this.B.s; if (s > bs) { bs = s; best = j; } }
+      const e = left.splice(best, 1)[0];
+      e.fallT = this.t + 2.6; this.crumbling.push(e);
+      const p = this.brkPos(e); this.fx('crumble', e.i, p[0], p[1] + e.he[1], p[2], Math.max(e.he[0], e.he[2]));
+    }
+  }
+  // is this spot on a tile that's about to drop? (bots use it to get off)
+  crumbleAt(x, z) {
+    for (const e of this.crumbling) { const p = this.brkPos(e); if (Math.hypot(p[0] - x, p[2] - z) < Math.max(e.he[0], e.he[2]) + 0.8) return e; }
+    return null;
   }
 
   // ---------------------------------------------------------------- chaos events

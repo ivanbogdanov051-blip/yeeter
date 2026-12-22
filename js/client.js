@@ -94,6 +94,7 @@ export class Client {
     this.texts = []; this.vstate = new Map();
     this.lastSend = 0; this.lastInput = '';
     this.markers = [];
+    this.crumbling = new Map(); this.falling = [];
     this.t = 0;
     app.input.onSpectate = () => { if (this.spectating) this.nextSpectate(); };
   }
@@ -112,7 +113,7 @@ export class Client {
         break;
       case 'round': this.loadMap(m.map, m.mode, m.lobby); ui.round(m); break;
       case 'fx': for (const e of m.e) this.fxq.push([m.k, e]); break;
-      case 'hud': this.hud = m; if (m.brk) for (const i of m.brk) this.breakVis(i); ui.hudData(m, this); break;
+      case 'hud': this.hud = m; if (m.brk) for (const i of m.brk) this.breakVis(i, this.hudSeen); this.hudSeen = true; ui.hudData(m, this); break;
       case 'results': ui.results(m, this.myId); { const me = m.rows.find(r => r.id === this.myId); this.app.sfx.play(me && me.place === 1 ? 'win' : 'lose'); if (m.rows[0]) { const v = this.views.get(m.rows[0].id); if (v) { const p = v.meshes[1].position; this.fx.confetti(p.x, p.y + 1, p.z, 140); } } } break;
       case 'full': ui.toast('That room is full (8 players).'); this.app.leave?.(); break;
     }
@@ -135,6 +136,7 @@ export class Client {
     this.markers = [];
     this.fx.clear(); this.fxq.length = 0; this.snaps.length = 0; this.off = null;
     this.mapId = mapId; this.mode = mode; this.isLobby = lobby;
+    this.crumbling.clear(); this.falling.length = 0; this.hudSeen = false;
     this.def = MAPS[mapId];
     this.B = new Builder(null, this.scene, this.engine.q.low);
     this.inst = buildMap(mapId, this.B, { mode, rng: mulberry(1) });
@@ -174,11 +176,40 @@ export class Client {
     return v;
   }
   me() { return this.cur && this.cur.get(this.myId); }
-  breakVis(i) {
+  breakVis(i, drop = false) {
     const e = this.B?.brk[i]; if (!e || e.dead) return false;
-    e.dead = true;
-    for (const m of e.meshes) { m.visible = false; const k = this.B.solids.indexOf(m); if (k >= 0) this.B.solids.splice(k, 1); }
+    e.dead = true; this.crumbling.delete(e);
+    for (const m of e.meshes) {
+      const k = this.B.solids.indexOf(m); if (k >= 0) this.B.solids.splice(k, 1);
+      if (m.userData.p0) m.position.copy(m.userData.p0);
+      // floor slabs tumble down out of sight instead of vanishing
+      if (drop && e.floor) this.falling.push({ m, t: 0, vy: 0, sx: (Math.random() - 0.5) * 1.2, sz: (Math.random() - 0.5) * 1.2 });
+      else m.visible = false;
+    }
     return true;
+  }
+  // a tile that is about to drop: shake it and make it glow hot
+  crumbleVis(i) {
+    const e = this.B?.brk[i]; if (!e || e.dead || this.crumbling.has(e)) return;
+    for (const m of e.meshes) {
+      m.userData.p0 = m.position.clone();
+      if (m.material.emissive) { m.material = m.material.clone(); this.B.mats['crumble' + i + '_' + m.id] = m.material; m.material.emissive.set('#ff3a1a'); m.material.emissiveIntensity = 0; }
+    }
+    this.crumbling.set(e, this.t);
+  }
+  animMap(dt) {
+    for (const [e, t0] of this.crumbling) {
+      const k = Math.min(1, (this.t - t0) / 2.6), j = 0.02 + k * k * 0.14;
+      for (const m of e.meshes) {
+        const p = m.userData.p0; m.position.set(p.x + (Math.random() - 0.5) * j, p.y - k * 0.12 + (Math.random() - 0.5) * j * 0.5, p.z + (Math.random() - 0.5) * j);
+        if (m.material.emissive) m.material.emissiveIntensity = k * (0.5 + 0.5 * Math.sin(this.t * (8 + k * 14)));
+      }
+    }
+    for (let i = this.falling.length - 1; i >= 0; i--) {
+      const f = this.falling[i]; f.t += dt; f.vy -= 22 * dt;
+      f.m.position.y += f.vy * dt; f.m.rotation.x += f.sx * dt; f.m.rotation.z += f.sz * dt;
+      if (f.t > 2.2) { f.m.visible = false; this.falling.splice(i, 1); }
+    }
   }
   // ------------------------------------------------ per-frame
   frame(dt) {
@@ -197,6 +228,7 @@ export class Client {
     // map state
     if (b.ms.length) { const ms = new Array(b.ms.length); for (let i = 0; i < ms.length; i++) ms[i] = a.ms.length === b.ms.length ? a.ms[i] + (b.ms[i] - a.ms[i]) * al : b.ms[i]; this.inst.apply(ms); }
     this.inst.frame(dt, this.hud ? this.hud.pt : this.t, this);
+    if (this.crumbling.size || this.falling.length) this.animMap(dt);
     // players
     this.cur = new Map();
     const seen = new Set();
@@ -527,6 +559,14 @@ export class Client {
       case 'rebound': fx.ring(e[1], e[2] + 0.2, e[3], 2.5, '#7bed9f', 0.6); fx.sparks(e[1], e[2], e[3], 24, '#7bed9f', 6, 0.8, 0.2, 4); sfx.play('pad', P(1)); this.text('SECOND WIND!', e[1], e[2] + 1.2, e[3], 'hot'); if (e[4] === this.myId) ui.pop('🔁 Second Wind — back in the fight!', 'gold'); break;
       case 'break': {
         const [, i, x, y, z, r, col] = e;
+        if (this.B?.brk[i]?.floor) {
+          // a floor slab gives way: dust ring and a falling slab, not a fireworks show
+          this.breakVis(i, true);
+          fx.chunks(x, y + 0.5, z, 14, [col, '#5a4a3a'], 4, 0.3, 1.6); fx.puff(x, y + 0.6, z, 8, '#cfc4b6', r * 0.5, 1.5, 1.2, 0.4, 1.6, 0.4, 0.4);
+          sfx.play('crack', [x, y, z], 0.8);
+          if (this.near(x, y, z, 10)) this.shake = Math.max(this.shake, 0.18);
+          break;
+        }
         this.breakVis(i);
         const c2 = new THREE.Color(col).multiplyScalar(0.6).getStyle();
         fx.chunks(x, y, z, Math.min(28, 8 + Math.round(r * 9)), [col, c2], 6 + r * 1.5, 0.16 + r * 0.06, 1.8);
@@ -536,6 +576,7 @@ export class Client {
         if (r > 0.9 && Math.random() < 0.6) this.text(['CRASH!', 'SMASH!', 'CRUNCH!'][Math.floor(Math.random() * 3)], x, y + 0.8, z, 'hot');
         break;
       }
+      case 'crumble': this.crumbleVis(e[1]); fx.dust(e[2], e[3], e[4], 6, e[5] * 0.6); sfx.play('crack', [e[2], e[3], e[4]], 0.45); break;
       case 'chip': fx.chunks(e[1], e[2], e[3], 4, [e[4]], 4, 0.12, 0.8); fx.dust(e[1], e[2], e[3], 2, 0.6); sfx.play('crack', P(1), 0.35); break;
       case 'hook': {
         const [, x1, y1, z1, x2, y2, z2, k] = e, n = 18;

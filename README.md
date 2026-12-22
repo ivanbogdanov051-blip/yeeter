@@ -36,6 +36,8 @@ Matches are peer-to-peer (PeerJS), so the people you play with need to reach the
 - Grabbed? Mash jump fast and keep going: escape progress drains if you stop.
 - The shop has 7 upgrades (Strength, Speed, Jump, Balance, Grip, Quick Hands, Heavyweight) and 18 moves, including Grapple Hook, Uppercut, Blink, Pocket TNT, Demolisher, Bear Hug, Human Cannonball, Glider and Second Wind (one extra life per round).
 - Maps can be smashed: brick walls, crates, rocks, ship railings and more break when hit by thrown players, heavy objects, explosions or slams. Their rubble can be picked up and thrown.
+- Maps are big at the start and fall apart over the round. After about 20 seconds (about 30 in other modes), the outer floor slabs start to crumble: a slab shakes and glows red, then drops. In FFA this speeds up until only the core is left. Other modes stop at half, and keep the slabs under spawns, hills and checkpoints. Races don't crumble at all.
+- TNT blows holes straight through the floor. Meteors and lava bombs wear it down more slowly.
 - Chaos events hit about every 30 to 45 seconds: low gravity, hurricane, butter floor, hyper speed, airstrike or earthquake.
 - Momentum matters: sprinting into slower players knocks them back, big drops knock you over, and running throws go further.
 - Graphics: High adds bloom and sky reflections, Medium keeps reflections, and Low turns off shadows for phones.

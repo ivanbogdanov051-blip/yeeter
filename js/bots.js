@@ -116,6 +116,11 @@ export function botThink(sim, a, dt) {
     if (!ai.wander || R() < 0.01) { const an = R() * Math.PI * 2, r = R() * 6; ai.wander = [c[0] + Math.sin(an) * r, c[1] + Math.cos(an) * r]; }
     goal = ai.wander;
   }
+  // the floor under me is about to drop: get off it (sharper bots notice sooner)
+  if (sim.crumbling?.length && R() < L.edge) {
+    const cr = sim.crumbleAt(p.x, p.z);
+    if (cr) { const q = sim.brkPos(cr), dx = p.x - q[0], dz = p.z - q[2]; goal = [c[0] * 0.7 + (p.x + dx) * 0.3, c[1] * 0.7 + (p.z + dz) * 0.3]; chase = false; }
+  }
 
   if (a.holding) {
     // ---- holding: line up a throw, with imperfect aim and charge
