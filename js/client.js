@@ -95,7 +95,7 @@ export class Client {
     this.fx = new FX(this.scene, engine.q);
     this.views = new Map(); this.objViews = new Map();
     this.snaps = []; this.fxq = []; this.off = null; this.delay = app.remote ? 0.11 : 0.025;
-    this.myId = -1; this.players = new Map(); this.lobby = null; this.hud = null;
+    this.myId = -1; this.fcdEnd = [0, 0, 0]; this.players = new Map(); this.lobby = null; this.hud = null;
     this.camT = new THREE.Vector3(0, 2, 0); this.shake = 0; this.spectate = null;
     this.fpB = 0; this.fpPos = new THREE.Vector3(); this.bobPh = 0; this.landDip = 0; this.fpGround = true; this.fpVy = 0; this.camDist = 6; this.canGrab = false;
     this.texts = []; this.vstate = new Map();
@@ -190,6 +190,9 @@ export class Client {
   }
   // projectiles fly and steer the same way the host does (toward the target's chest), orbits circle their owner
   animForge(dt) {
+    // a passive weapon attack: you always carry the weapon
+    for (const [id, p] of this.players) { const pw = p.forges?.find(x => x?.passive && x.weapon); if (pw && this.cur?.get(id) && !(this.cur.get(id).flags & F.DEAD)) this.holdWeapon(id, pw.weapon, pw.color, 0.3); }
+    this.app.ui.fbarTick?.(this.fcdEnd);
     const fx = this.fx, chest = (id) => { const st = this.cur?.get(id); return st ? [st.P[3], st.P[4], st.P[5]] : null; };
     for (const [id, q] of this.fprojs) {
       q.t += dt;
@@ -341,7 +344,7 @@ export class Client {
     }
     for (const [id, v] of this.views) if (!seen.has(id)) { v.setVisible(false); if (v.bubble) v.bubble.visible = false; }
     if (this.ghosts.length) this.animGhosts(dt);
-    if (this.fprojs?.size || this.forbits?.length || this.ftraps?.size || this.fprops?.size) this.animForge(dt);
+    this.animForge(dt);
     // objects
     for (const [id, ob] of b.objs) {
       const oa = a.objs.get(id) || ob;
@@ -805,9 +808,10 @@ export class Client {
       case 'forgezone': { const [, x, y, z, r, dur, col, who] = e; if (this.zones.length < 24) this.zones.push({ x, y, z, r, dur, t: 0, col, c: new THREE.Color(col) }); sfx.play('rumble', [x, y, z], 0.6); break; }
       case 'fcast': {
         // the attack's name and a flourish for the move
-        const [, who, x, y, z, anim, col] = e, nm = this.players.get(who)?.forge?.name;
+        const [, who, x, y, z, anim, col, slot, big] = e, pf = this.players.get(who)?.forges?.[slot | 0], nm = pf?.name;
         if (nm) this.text(nm.toUpperCase() + '!', x, y + 2.6, z, 'big hot');
-        const pf = this.players.get(who)?.forge;
+        if (big) { this.text('CHARGED!', x, y + 3.3, z, 'hot'); fx.ring(x, y + 1, z, 2.2, col, 0.5, 0.8); }
+        if (who === this.myId && pf) this.fcdEnd[slot | 0] = performance.now() / 1000 + pf.cd;
         if (pf?.weapon) this.holdWeapon(who, pf.weapon, pf.color, 0.9 + ((pf.combo || (pf.shape === 'projectile' ? 1 : pf.count) || 1) - 1) * 0.4);
         fx.ring(x, y + 0.08, z, 1.3, col, 0.4, 0.6); fx.sparks(x, y + 1, z, 12, col, 3, 0.4, 0.14, 2);
         if (anim === 'cast') { fx.sparks(x, y + 2.3, z, 26, col, 2.5, 0.7, 0.14, 3); fx.ring(x, y + 2.4, z, 0.7, col, 0.6, 0.8); }
@@ -822,6 +826,7 @@ export class Client {
         sfx.play(anim === 'leap' || anim === 'flip' ? 'jump' : 'dash', [x, y, z], 0.8);
         break;
       }
+      case 'fchg': { const [, who, x, y, z, col] = e; fx.ring(x, y - 0.8, z, 1.1, col, 0.5, 0.7); fx.sparks(x, y, z, 10, col, 2, 0.6, 0.14, 3); if (who === this.myId) this.text('CHARGING…', x, y + 1.6, z); sfx.play('pad', [x, y, z], 0.5); break; }
       case 'fcombo': { const [, , x, y, z, n, col] = e; this.text('×' + n + '!', x, y + 0.4, z, 'hot'); fx.sparks(x, y - 0.4, z, 8, col, 3, 0.3, 0.14, 0); break; }
       case 'fclone': { const [, who, dx, dz, dur, col] = e; this.addGhost(who, 'clone', dx, dz, dur, col); sfx.play('pop', null, 1.2); break; }
       case 'fdecoy': {

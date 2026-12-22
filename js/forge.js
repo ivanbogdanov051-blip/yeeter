@@ -3,7 +3,21 @@
 // element(s), effect, weapon, amounts and extras, then balances the numbers on a fixed budget so a custom attack is
 // strong and flashy but never broken. The same text always gives the same attack, so the shop preview matches.
 
-export const FORGE_COST = 3000, REFORGE_COST = 300, FORGE_MAX = 120;
+export const FORGE_MAX = 120, FORGE_SLOTS = 3, SELL_BACK = 0.6;
+// how strong you buy it: more power for a little more wait, at a higher price
+export const FORGE_TIERS = [
+  { n: 'Weak', icon: '🥉', p: 0.72, c: 0.85 }, { n: 'Normal', icon: '🥈', p: 1, c: 1 },
+  { n: 'Strong', icon: '🥇', p: 1.25, c: 1.06 }, { n: 'Max', icon: '👑', p: 1.5, c: 1.14 },
+];
+// keys you can put an attack on (everything else is already used: WASD, E, R, C, V, B, Space, Tab, arrows)
+export const FORGE_KEYS = ['KeyQ', 'KeyF', 'KeyG', 'KeyT', 'KeyX', 'KeyZ', 'KeyH', 'KeyJ', 'KeyK', 'KeyL', 'KeyU', 'KeyI', 'KeyO', 'KeyP', 'KeyY', 'KeyN', 'KeyM',
+  'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5', 'Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0'];
+export const DEFAULT_KEYS = ['KeyQ', 'KeyF', 'KeyG'];
+export const keyName = (code) => String(code || '').replace(/^(Key|Digit)/, '');
+export const cleanKey = (code) => FORGE_KEYS.includes(code) ? code : null;
+// the label on the phone button: up to 3 letters, digits or symbols
+export function cleanLabel(s) { return [...String(s || '')].filter(ch => /[\p{L}\p{N}!?+*#&@$%=-]/u.test(ch)).slice(0, 3).join('').toUpperCase(); }
+export function defaultLabel(name) { const w = String(name || '').split(/\s+/).filter(x => /^[\p{L}\p{N}]/u.test(x)); return cleanLabel(w.length > 1 ? w.map(x => x[0]).join('') : (w[0] || 'ATK')) || 'ATK'; }
 
 const ELEMENTS = {
   fire: { words: ['fire', 'flame', 'burn', 'lava', 'hot', 'inferno', 'magma', 'blaze', 'heat', 'ember', 'phoenix', 'rocket', 'flaming'], color: '#ff6a1f', icon: '🔥', label: 'Fire', perk: 'sets them on fire' },
@@ -26,7 +40,7 @@ const SHAPES = {
   cone: { words: ['cone', 'breath', 'spray', 'fan', 'blow', 'sneeze', 'flamethrower', 'spit', 'shotgun', 'cannon', 'punch', 'fist', 'slap', 'swing', 'slash', 'slice', 'kick', 'claw', 'bite'], label: 'Cone in front', power: 17, radius: 6.5, range: 0, cd: 6.5 },
   beam: { words: ['beam', 'laser', 'ray', 'shoot', 'bolt', 'snipe', 'zap', 'lance', 'railgun', 'kamehameha'], label: 'Long-range beam', power: 14, radius: 1.3, range: 18, cd: 7.5 },
   strike: { words: ['meteor', 'strike', 'drop', 'from above', 'falling', 'airstrike', 'comet', 'smite', 'bomb', 'nuke', 'orbital', 'pillar'], label: 'Strike where you aim', power: 18, radius: 3.6, range: 18, cd: 8 },
-  dash: { words: ['dash', 'charge', 'rush', 'tackle', 'lunge', 'ram', 'zoom', 'sprint', 'bull', 'train', 'rocket', 'teleport'], label: 'Dash through people', power: 16, radius: 1.5, range: 11, cd: 6.5 },
+  dash: { words: ['dash', 'charge', 'rush', 'tackle', 'lunge', 'ram', 'zoom', 'sprint', 'bull', 'train', 'rocket'], label: 'Dash through people', power: 16, radius: 1.5, range: 11, cd: 6.5 },
   vortex: { words: ['tornado', 'vortex', 'whirl', 'black hole', 'whirlpool', 'portal', 'cage', 'zone', 'field', 'cloud', 'swamp'], label: 'Lingering vortex', power: 13, radius: 4.2, range: 14, cd: 9 },
   projectile: { words: ['fireball', 'orb ', 'orbs ', 'ball', 'missile', 'bullet', 'projectile', 'throw', 'toss', 'hurl', 'fling', 'chuck', 'yeet', 'grenade', 'arrow', 'dart', 'snowball', 'javelin', 'bubble'], label: 'Projectile', power: 15, radius: 1.4, range: 20, cd: 6.5 },
   orbit: { words: ['orbit', 'circling', 'spinning blades', 'shield', 'barrier', 'aura', 'guard', 'satellite', 'rotating', 'revolving', 'floating'], label: 'Orbits around you', power: 12, radius: 2.3, range: 0, cd: 8.5 },
@@ -71,7 +85,6 @@ const ANIMS = {
   kick: { words: ['kick', 'roundhouse', 'dropkick', 'sweep kick'], icon: '🦵', label: 'Kick' },
   roar: { words: ['roar', 'scream', 'shout', 'yell', 'battle cry', 'howl', 'rage'], icon: '🦁', label: 'Roar' },
   float: { words: ['float', 'levitate', 'hover', 'rise up', 'ascend', 'meditat'], icon: '🧘', label: 'Float' },
-  charge: { words: ['charge up', 'charging', 'power up', 'powering up', 'charged', 'focus', 'channel'], icon: '🔋', label: 'Charge up' },
 };
 const SHAPE_ANIM = { ring: 'stomp', cone: 'punch', beam: 'point', strike: 'cast', dash: '', vortex: 'cast', projectile: 'throw', orbit: 'cast', trap: 'throw' };
 // [power, cooldown] multipliers for each pattern
@@ -101,6 +114,32 @@ const NUMW = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, n
 const CLONE_W = /^(clone|copies|copy|twin|minion|ninja|shadow|doppel|duplicat|me$|mes$)/;
 const COMBO_W = /^(times|time|hits|hit|combo|combos|in a row|rounds|swings|slashes|punches)$/;
 export const FORGE_LIMITS = { count: 8, clones: 6, combo: 5 };
+// extra powers you can stack with anything: hold to charge, teleport first, or put it on your push (passive)
+const CHG_WORDS = ['chargeable', 'chargable', 'charge up', 'charging', 'power up', 'powering up', 'charged', 'hold to charge', 'channel', 'focus'];
+const TELE_WORDS = ['teleport', 'blink', 'warp', 'appear behind', 'behind them', 'phase through', 'instant transmission'];
+const PASSIVE_WORDS = ['passive', 'always', 'every push', 'pushes', 'when i push', 'on push', 'my push', 'instead of push'];
+// something extra that happens where it hits: "a sword swing that makes lightning", "punch, on hit explosion"
+export const ONHIT = {
+  lightning: { words: ['lightning', 'thunder', 'bolt', 'zap', 'electric', 'shock', 'storm'], icon: '⚡', label: 'Lightning' },
+  boom: { words: ['explosion', 'explode', 'explosive', 'boom', 'blast', 'kaboom', 'bomb', 'detonat'], icon: '💥', label: 'Explosion' },
+  ice: { words: ['ice', 'freeze', 'frost', 'frozen', 'snow'], icon: '❄️', label: 'Freeze' },
+  fire: { words: ['fire', 'flame', 'burn', 'lava', 'inferno'], icon: '🔥', label: 'Burn' },
+  launch: { words: ['geyser', 'eruption', 'launch', 'pillar', 'volcano', 'uppercut'], icon: '🌋', label: 'Geyser' },
+};
+const ONHIT_TRIG = ['on hit', 'on impact', 'when it hits', 'when it lands', 'where it hits', 'that makes', 'that creates', 'that causes', 'that summons', 'that spawns',
+  'and makes', 'and creates', 'and causes', 'and summons', 'and spawns', 'making', 'creating', 'causing', 'summoning', 'spawning', 'makes', 'creates', 'causes', 'summons', 'spawns', 'hits make', 'hits create'];
+// find "<trigger> … <kind>" and take both out of the text, so the rest of it reads as usual
+function readOnHit(t) {
+  for (const tr of ONHIT_TRIG) {
+    const i = t.indexOf(' ' + tr + ' '); if (i < 0) continue;
+    const after = t.slice(i + tr.length + 2).split(' ').slice(0, 4);
+    for (let j = 0; j < after.length; j++) for (const k in ONHIT) if (ONHIT[k].words.some(w => after[j].startsWith(w))) {
+      const rest = t.slice(i + tr.length + 2).split(' '); rest.splice(j, 1);
+      return [k, (t.slice(0, i) + ' ' + rest.join(' ')).replace(/\s+/g, ' ')];
+    }
+  }
+  return [null, t];
+}
 
 // tap-to-add chips in the shop editor. Each phrase is one the keyword reader understands. g: the row it sits in
 export const FORGE_ADDONS = [
@@ -120,6 +159,14 @@ export const FORGE_ADDONS = [
   { g: 'power', k: 'thrown', v: 'on', icon: '🤾', label: 'Throw it', add: 'throw it' },
   { g: 'power', k: 'homing', v: 'on', icon: '🎯', label: 'Homing', add: 'homing' },
   { g: 'power', k: 'boom', v: 'on', icon: '💥', label: 'Explosive', add: 'explosive' },
+  { g: 'power', k: 'chg', v: 'on', icon: '🔋', label: 'Chargeable', add: 'chargeable' },
+  { g: 'power', k: 'tele', v: 'on', icon: '✨', label: 'Teleport', add: 'teleport' },
+  { g: 'power', k: 'passive', v: 'on', icon: '♾️', label: 'Passive (on push)', add: 'passive' },
+  { g: 'onhit', k: 'onhit', v: 'lightning', icon: '⚡', label: 'Lightning', add: 'on hit lightning' },
+  { g: 'onhit', k: 'onhit', v: 'boom', icon: '💥', label: 'Explosion', add: 'on hit explosion' },
+  { g: 'onhit', k: 'onhit', v: 'ice', icon: '❄️', label: 'Freeze', add: 'on hit freeze' },
+  { g: 'onhit', k: 'onhit', v: 'fire', icon: '🔥', label: 'Burn', add: 'on hit fire' },
+  { g: 'onhit', k: 'onhit', v: 'launch', icon: '🌋', label: 'Geyser', add: 'on hit geyser' },
   { g: 'count', k: 'count', v: '2', icon: '✌️', label: '×2', add: 'x2' },
   { g: 'count', k: 'count', v: '3', icon: '🔢', label: '×3', add: 'x3' },
   { g: 'count', k: 'count', v: '5', icon: '🖐️', label: '×5', add: 'x5' },
@@ -144,10 +191,9 @@ export const FORGE_ADDONS = [
   { g: 'anim', k: 'anim', v: 'cast', icon: '🙌', label: 'Spell', add: 'spell' },
   { g: 'anim', k: 'anim', v: 'roar', icon: '🦁', label: 'Roar', add: 'battle cry' },
   { g: 'anim', k: 'anim', v: 'float', icon: '🧘', label: 'Float', add: 'levitate' },
-  { g: 'anim', k: 'anim', v: 'charge', icon: '🔋', label: 'Charge', add: 'power up' },
   { g: 'anim', k: 'anim', v: 'dance', icon: '💃', label: 'Dance', add: 'dance' },
 ];
-export const FORGE_GROUPS = [['type', 'Type'], ['weapon', 'Weapon'], ['power', 'Power'], ['count', 'Amount'], ['trick', 'Trick'], ['pattern', 'Pattern'], ['anim', 'Move']];
+export const FORGE_GROUPS = [['type', 'Type'], ['weapon', 'Weapon'], ['power', 'Power'], ['onhit', 'On hit'], ['count', 'Amount'], ['trick', 'Trick'], ['pattern', 'Pattern'], ['anim', 'Move']];
 
 function hash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 // keyword score of one table entry (earlier words in the text count a bit more)
@@ -178,7 +224,7 @@ function readAmounts(t) {
     if (!(n >= 2)) continue;
     const next = w.slice(i + 1, i + 4), nx = w[i + 1] || '';
     if (next.some(x => CLONE_W.test(x)) && !xform) { out.clones = n; continue; }
-    if (COMBO_W.test(nx) || (xform && next[0] && COMBO_W.test(next[0]))) { out.combo = n; continue; }
+    if (COMBO_W.test(nx) || (xform && next[0] && COMBO_W.test(next[0])) || /^(combo|combos|chain|flurry|barrage)$/.test(w[i - 1] || '')) { out.combo = n; continue; }
     if (/^(sec|second|seconds|s|m|meter|meters|metres|percent|damage|power|km|mph)$/.test(nx)) continue; // "10 seconds", "100 damage": not an amount
     out.count = n;
   }
@@ -190,8 +236,12 @@ function readAmounts(t) {
   return out;
 }
 
-export function forgeAttack(text) {
-  const raw = cleanForgeText(text), t = ' ' + raw.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ', h = hash(t);
+export function forgeAttack(text, lvl = 2) {
+  const raw = cleanForgeText(text); let [onhit, t] = readOnHit(' ' + raw.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ');
+  const tier = clampN(Math.round(+lvl) || 2, 1, 4);
+  const chg = has(t, CHG_WORDS) ? 'on' : null, tele = has(t, TELE_WORDS) ? 'on' : null, passive = has(t, PASSIVE_WORDS) ? 'on' : null;
+  for (const w of [...CHG_WORDS, ...TELE_WORDS, 'passive']) t = t.split(' ' + w).join(' ');
+  const h = hash(t);
   const amt = readAmounts(t);
   let [shape, ks] = pick(SHAPES, t, h, 5);
   const weapon = pickOpt(WEAPONS, t), W = weapon ? WEAPONS[weapon] : null;
@@ -267,16 +317,40 @@ export function forgeAttack(text) {
   if (boom) { power *= 0.9; cd *= 1.1; }
   power *= 0.93 ** elems.length;
   if (anim === 'leap' || anim === 'flip') cd *= 0.95; // you have to get close and wait for the landing
-  if (anim === 'charge') { power *= 1.06; cd *= 1.02; } // the wind-up is long and obvious
+  if (chg) power *= 0.88; // a full charge hits up to 1.5x as hard
+  if (tele) { power *= 0.92; cd *= 1.12; }
+  if (onhit) { power *= 0.9; cd *= 1.08; }
+  if (passive) power *= 0.85;
   power = Math.max(6, power); cd = Math.min(15, Math.max(4.5, cd));
+  // the strength you paid for
+  const TT = FORGE_TIERS[tier - 1]; power *= TT.p; cd *= TT.c;
+  if (passive) cd = Math.max(3.5, cd * 0.8); // it goes off on a push, so it can't be spammed anyway
   const thrown = W && shape === 'projectile' ? 'on' : null;
-  return {
-    text: raw, name: forgeName(raw, { elem, elems, shape, weapon, thrown, homing, boom, count, clones }), icon: W ? W.icon : E.icon, color: E.color, elem, elems, shape, eff,
+  const out = {
+    text: raw, name: forgeName(raw, { elem, elems, shape, weapon, thrown, homing, boom, count, clones, onhit, tele, chg, passive, ke }), icon: W ? W.icon : E.icon, color: E.color, elem, elems, shape, eff,
     power: r1(power), radius: r1(radius), range: r1(range), cd: r1(cd), stun: r1(stun),
     trick, combo, clones, count, pattern, anim, animSet: !!animSet,
     weapon, thrown, homing, boom, ret: weapon === 'boomerang' && thrown ? 'on' : null, capped: amt.capped,
-    guessed: !(ke || ks || kf || trick || pattern || animSet || weapon || homing || boom),
+    chg, tele, passive, onhit, lvl: tier,
+    guessed: !(ke || ks || kf || trick || pattern || animSet || weapon || homing || boom || chg || tele || onhit),
   };
+  out.price = forgePrice(out);
+  return out;
+}
+// the price follows how strong it is: hard hits, many hits, long reach, short waits and extra powers cost more
+const REACH_K = { ring: 1, cone: 0.95, beam: 1.1, strike: 1.1, dash: 1, vortex: 1.05, projectile: 1.05, orbit: 0.95, trap: 0.9 };
+const TIER_BASE = [450, 800, 1250, 1800];
+export function forgePrice(f) {
+  // extras: each power counts one, more hits count by how many
+  let x = 0;
+  for (const k of ['homing', 'boom', 'onhit', 'tele', 'chg', 'passive', 'weapon', 'pattern']) if (f[k]) x += 1;
+  x += 0.6 * (f.elems?.length || 0);
+  if (f.trick === 'combo') x += 0.5 * (f.combo - 1); else if (f.trick === 'clone') x += 0.5 * (f.clones || 2); else if (f.trick === 'decoy') x += 1;
+  if (f.count > 1 && !f.pattern) x += 0.8 * Math.log2(f.count);
+  // and a little for reach
+  const S = SHAPES[f.shape] || SHAPES.ring, reach = (REACH_K[f.shape] || 1) * (f.radius / S.radius) ** 0.3;
+  const p = TIER_BASE[(f.lvl || 2) - 1] * reach * (1 + 0.22 * x);
+  return Math.round(Math.min(6000, Math.max(250, p)) / 50) * 50;
 }
 
 // a name: short texts keep the player's own words; long ones get a tidy name built from what was understood
@@ -288,9 +362,10 @@ function forgeName(raw, x) {
   else {
     // the thing itself, then as many describing words as fit: element first, then homing, then exploding
     name = x.weapon ? WEAPONS[x.weapon].label : SHAPE_NOUN[x.shape];
-    for (const a of [ELEMENTS[x.elem].label, x.homing ? 'Homing' : '', x.boom ? 'Exploding' : '']) if (a && (a + ' ' + name).length <= 24) name = a + ' ' + name;
+    for (const a of [x.onhit ? ONHIT[x.onhit].label : '', x.weapon && !x.ke ? '' : ELEMENTS[x.elem].label, x.homing ? 'Homing' : '', x.boom ? 'Exploding' : '', x.tele ? 'Blink' : '', x.chg ? 'Charged' : '']) if (a && (a + ' ' + name).length <= 24) name = a + ' ' + name;
     if (x.count > 1 && x.shape !== 'orbit' && x.shape !== 'trap') name = x.count + ' ' + name + (x.weapon ? 's' : '');
   }
+  if (x.passive && !/\s/.test(name.trim())) name = 'Ever ' + name;
   name = name.replace(/[^\p{L}\p{N}' -]/gu, '').trim().slice(0, 28) || (ELEMENTS[x.elem].label + ' ' + SHAPE_NOUN[x.shape]);
   return name.replace(/\b\p{L}/gu, c => c.toUpperCase());
 }
@@ -317,6 +392,10 @@ export function forgeExtras(f) {
   if (f.trick) out.push({ icon: TRICKS[f.trick].icon, label: f.trick === 'combo' ? `Combo ×${f.combo}` : f.trick === 'clone' ? `${f.clones || 2} ${TRICKS.clone.label}` : TRICKS[f.trick].label });
   if (f.pattern) { const n = f.count && PAT_COUNTED[f.pattern] ? f.count : PATTERNS[f.pattern].n; out.push({ icon: PATTERNS[f.pattern].icon, label: PATTERNS[f.pattern].label + ' (' + n + ')' }); }
   if (f.anim && ANIMS[f.anim]) out.push({ icon: ANIMS[f.anim].icon, label: ANIMS[f.anim].label });
+  if (f.chg) out.push({ icon: '🔋', label: 'Chargeable' });
+  if (f.tele) out.push({ icon: '✨', label: 'Teleport' });
+  if (f.passive) out.push({ icon: '♾️', label: 'Passive: your push' });
+  if (f.onhit && ONHIT[f.onhit]) out.push({ icon: ONHIT[f.onhit].icon, label: ONHIT[f.onhit].label + ' on hit' });
   if (f.capped) out.push({ icon: '⚠️', label: String(f.capped) });
   return out;
 }
@@ -340,4 +419,4 @@ export const BOT_FORGE = ['giant fire tornado that sucks people in', 'laser beam
   'meteor rain', 'ninja shadow clone punch', 'triple fire punch combo', 'exploding banana decoy', 'lightning laser in all directions', 'spinning ice burst',
   'wizard spell of fire spiral', 'backflip thunder cross', 'dance party confetti surround', 'leap and slam earthquake',
   'homing sword throw with lightning', '5 lightning strikes', '3 clones ice punch', 'explosive boomerang', 'orbiting fire swords', 'ice mines x3',
-  'homing fireball x3', 'giant hammer slam', 'shuriken spread', 'axe swing of thunder', 'poison dagger throw', 'frying pan bonk', 'four lightning orbs that home in'];
+  'homing fireball x3', 'giant hammer slam', 'chargeable sword swing', 'teleport punch', 'axe swing that makes lightning', 'fire punch on hit explosion', 'shuriken spread', 'axe swing of thunder', 'poison dagger throw', 'frying pan bonk', 'four lightning orbs that home in'];

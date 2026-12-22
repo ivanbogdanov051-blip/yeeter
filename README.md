@@ -39,8 +39,12 @@ The host picks one (or Random): **Free For All**, **King of the Hill**, **Race**
 - **🎯 Bounty Brawl:** everyone respawns. Knocking someone off scores 1 point, the leader carries a bounty worth 3, and falling off on your own costs 1. First to 15, or the most points when time runs out.
 - **🧟 Infection:** one or two players start as zombies. A zombie that holds a human for 1.3 s turns them, so mash Space to break free, or have a friend knock the zombie off you. Falling off also turns you. Humans who survive the 2 minutes win.
 
-## Attack Forge ($3000)
-Buy it in the shop and describe your own attack, for example "a giant fire tornado that sucks people in", "5 lightning", "3 clones ice punch" or "take a sword and throw it, it homes in and explodes with lightning". The shop shows exactly what you'll get before you pay. Use it with **U**, or the ⭐ button on phones. Re-forging costs $300.
+## Attack Forge: your 3 attacks
+The shop has no ready-made attack moves any more. Instead you make up to **3 attacks of your own**. Describe one, for example "fire sword swing combo 5", "5 lightning", "3 clones ice punch" or "take a sword and throw it, it homes in and explodes with lightning". The shop shows exactly what you'll get and what it costs before you pay.
+- **Price by strength:** pick Weak, Normal, Strong or Max. Stronger hits cost more, and so does each extra (homing, clones, a combo, teleport and so on). A plain Weak fireball is $450. A Max homing exploding sword with lightning is about $3500.
+- **Your own key:** each attack gets a key you choose: Q, F, G, T, X, Z, H, J, K, L, U, I, O, P, Y, N, M or 1–0. Keys the game already uses (WASD, Space, E, R, C, V, Tab) can't be picked, and two attacks can't share one. The bar at the bottom of the screen shows your attacks, their keys and their cooldowns.
+- **Phone buttons:** give each attack a button name of up to 3 letters. If you name your "fire sword swing combo 5" **S**, its button says S. Each attack has its own button, which dims while it cools down.
+- **Sell:** selling an attack frees its slot and gives back 60% of what you paid. You can change a key or button name for free anytime.
 
 The game builds the attack itself. There's no AI service and no internet needed, and it costs nothing to run. It reads keywords from your description to pick:
 - **a shape:** a burst around you, a cone, a long beam, a strike where you aim, a dash, a lingering vortex, a **projectile** (an orb, or a thrown weapon), pieces that **orbit** around you, or **mines** that wait for someone to step on them.
@@ -54,7 +58,12 @@ You can add extras by typing them or tapping the chips under the text box:
 - **amounts:** a number sets how many. "5 lightning" is 5 strikes, "3 clones" is 3 clones, "punch 4 times" is a 4-hit combo, and "x3" copies the attack 3 times. The most is 8 copies, 6 clones or a 5-hit combo.
 - **a trick:** ghost **clones** copy the attack (2, or as many as you say); a **decoy** makes you invisible and leaves a fake you that blows up when someone comes close; or a **combo** fires it 2–3 times in a row.
 - **a pattern:** rain (5 spots), fan, cross, star (8 directions), spiral, a line of blasts, or surround the target.
-- **a move:** the animation you do when you use it: spin, backflip, leap and slam, punch, kick, swing, throw, spellcast, roar, float, charge up, dance, stomp or point. A leap goes off when you land, and getting knocked over mid-move cancels the attack.
+- **power options**, which can be combined ("chargeable sword swing", "chargeable teleport punch that makes lightning"):
+  - **chargeable:** hold the key to charge, then let go. A full charge (about 1.2 s) hits much harder and says CHARGED!.
+  - **teleport:** you blink up to whoever you're aiming at (or 8 m ahead), then the attack goes off. It stops at walls and needs floor to land on.
+  - **effect on hit:** "makes lightning", "on hit explosion", "freezes", "sets on fire" or "geyser". Something extra happens wherever it hits someone, such as a sword swing that calls down lightning.
+  - **passive:** "you always have a sword and your pushes are now swings". You carry the weapon all the time, and your push becomes the attack (no key needed). While it cools down, a push is a normal push.
+- **a move:** the animation you do when you use it: spin, backflip, leap and slam, punch, kick, swing, throw, spellcast, roar, float, dance, stomp or point. A leap goes off when you land, and getting knocked over mid-move cancels the attack.
 
 Extras cost power or cooldown, and one use can hit the same person at most 3 times (each hit weaker), so a fancier attack is different, not stronger.
 
@@ -73,10 +82,8 @@ Pick a hat, face, back item and aura in the main menu, or anytime from the **Sty
 | Slide tackle (while running) | C / Ctrl | ⤓ |
 | Hang on a ledge | jump at it, hold grab | hold ✊ |
 | Climb up / wall-jump | Space (while hanging / next to a wall in the air) | ⤒ |
-| Dash / Kick / Clap / Ground-pound | Shift / F / Q / C in the air (after buying) | buttons appear |
-| Grapple hook / Uppercut / Blink / Pocket TNT | G / X / Z / T (after buying) | buttons appear |
-| Bubble Shield / Jetpack / Freeze Ray / Leaf Blower | H / hold J / K / hold L (after buying) | buttons appear |
-| Your forged attack | U | ⭐ button |
+| Double jump / Ground pound / Glider | Space twice / C in the air / hold Space (after buying) | ⤒ / ⤓ |
+| Your 3 forged attacks | the keys you picked (Q, F, G by default) | buttons named by you |
 | 1st / 3rd person | V | 👁 |
 | Shop & vote | Tab | ☰ |
 
@@ -84,11 +91,7 @@ Pick a hat, face, back item and aura in the main menu, or anytime from the **Sty
 - Got thrown? Hold grab as you fly past an edge to catch it (a "clutch save").
 - Cyan pads launch you into the air, and supply drops fall from the sky during rounds.
 - Grabbed? Mash jump fast and keep going: escape progress drains if you stop.
-- The shop has 7 upgrades (Strength, Speed, Jump, Balance, Grip, Quick Hands, Heavyweight) and 25 moves, including Grapple Hook, Uppercut, Blink, Pocket TNT, Demolisher, Bear Hug, Human Cannonball, Glider and Second Wind (one extra life per round). Newer ones:
-  - Bubble Shield blocks grabs and bounces hits back.
-  - Jetpack is a short burst of flight that refuels when you land.
-  - Freeze Ray turns a target to ice for 2.4 s.
-  - Leaf Blower blows people and things away.
+- The shop has 7 upgrades (Strength, Speed, Jump, Balance, Grip, Quick Hands, Heavyweight) and 14 moves: Double Jump, Ground Pound and Glider, plus passives that need no key, like Demolisher, Bear Hug, Human Cannonball, Giant Swing and Second Wind (one extra life per round). Attacks come from the Attack Forge. Some of the passives:
   - Rubber Body makes you bounce instead of going splat.
   - Cactus Skin makes anyone carrying you drop you.
   - Revenge makes you faster and stronger for a moment after you get knocked down.

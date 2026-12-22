@@ -1,5 +1,5 @@
 // Keyboard/mouse + touch input. Produces camera yaw/pitch and the button bitmask sent to the host.
-import { B } from './config.js';
+import { B, FORGE_BITS } from './config.js';
 
 export const isTouch = matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
 
@@ -12,6 +12,7 @@ export class Input {
     this.look = { id: null, x: 0, y: 0 };
     this.touchB = 0; this.grabToggle = false;
     this.enabled = false;
+    this.forgeKeys = [null, null, null]; // the keys your forged attacks are on (set from the shop)
     this.onToggleView = null; this.onPanel = null; this.onSpectate = null;
     addEventListener('keydown', (e) => this.key(e, true));
     addEventListener('keyup', (e) => this.key(e, false));
@@ -54,19 +55,8 @@ export class Input {
     const grabHeld = (this.mouse & 1) || K.has('KeyE');
     if (this.s.toggleGrab ? this.grabToggle : grabHeld) b |= B.GRAB;
     if ((this.mouse & 2) || K.has('KeyR')) b |= B.ACT;
-    if (K.has('ShiftLeft') || K.has('ShiftRight')) b |= B.DASH;
-    if (K.has('KeyF')) b |= B.KICK;
-    if (K.has('KeyQ')) b |= B.CLAP;
     if (K.has('KeyC') || K.has('ControlLeft')) b |= B.POUND;
-    if (K.has('KeyG')) b |= B.HOOK;
-    if (K.has('KeyX')) b |= B.UPPER;
-    if (K.has('KeyZ')) b |= B.BLINK;
-    if (K.has('KeyT')) b |= B.TNT;
-    if (K.has('KeyH')) b |= B.SHIELD;
-    if (K.has('KeyJ')) b |= B.JET;
-    if (K.has('KeyK')) b |= B.FREEZE;
-    if (K.has('KeyL')) b |= B.BLOW;
-    if (K.has('KeyU')) b |= B.FORGE;
+    for (let i = 0; i < 3; i++) if (this.forgeKeys[i] && K.has(this.forgeKeys[i])) b |= FORGE_BITS[i];
     return b;
   }
   // returns world-space move vector

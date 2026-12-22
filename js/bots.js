@@ -1,7 +1,7 @@
 // Bot brains. They produce the same input a human would, and are deliberately imperfect:
 // reaction delays, sloppy aim, hesitation, idle moments, personalities and difficulty levels.
 import * as CANNON from 'cannon-es';
-import { B, G } from './config.js';
+import { B, G, FORGE_BITS } from './config.js';
 import { CTRL_FOOT } from './physics.js';
 
 export const BOT_LEVELS = {
@@ -71,6 +71,12 @@ function padPlan(sim, a, goal, fun) {
   return null;
 }
 // how close a bot wants to be before using its forged attack
+// the first of my (key) forged attacks that's off cooldown and can reach someone dd away
+function readyForge(a, dd) {
+  const fs = a.info.forges || [];
+  for (let i = 0; i < fs.length; i++) if (fs[i] && !fs[i].passive && a.cd['forge' + i] <= 0 && dd < forgeReach(fs[i])) return i;
+  return -1;
+}
 function forgeReach(f) {
   if (f.trick === 'decoy') return 3; // drop the decoy right next to them
   if (f.shape === 'projectile') return f.homing ? Math.min(f.range, 18) : Math.min(f.range * 0.7, 13);
@@ -98,7 +104,6 @@ export function botThink(sim, a, dt) {
     if (!ai.wasRag) { ai.wasRag = true; ai.clutch = R() < L.clutch; }
     // mash to escape / get up, at a human-ish rate
     if ((a.heldBy || a.stun > 0) && R() < L.mash) inp.b = B.JUMP;
-    if (a.heldBy && sim.has(a, 'blink') && a.cd.blink <= 0 && R() < 0.02) inp.b |= B.BLINK;
     if (ai.clutch && !a.heldBy) inp.b |= B.GRAB;
     ai.btn.length = 0; ai.recover = rr(0.6, 1.4); ai.near = 0;
     sim.setInput(a.id, inp); return;
@@ -266,32 +271,17 @@ export function botThink(sim, a, dt) {
         const r = R();
         if (r > aggro + 0.15) { /* hesitated / whiffed */ if (R() < 0.5) press(ai, B.ACT, 0.05); }
         else if (r < aggro * 0.55 || (a.zom && r < 0.85)) press(ai, B.GRAB, 0.4);
-        else if (sim.has(a, 'blower') && a.blowFuel > 0.8 && R() < 0.3) press(ai, B.BLOW, rr(0.5, 1.2));
-        else if (sim.has(a, 'upper') && a.cd.upper <= 0 && R() < 0.35) press(ai, B.UPPER, 0.05);
-        else if (sim.has(a, 'clap') && R() < 0.3) press(ai, B.CLAP, rr(0.2, 0.8));
         else press(ai, B.ACT, rr(0.05, 0.7) * L.charge);
-      } else if (dd < 7 && dd > 2.5 && R() < 0.012 * aggro) {
-        if (sim.has(a, 'kick') && dd < 5.5) { ai.nextAct = ai.clock + 1.5; press(ai, B.KICK, rr(0.2, 0.8)); }
-        else if (sim.has(a, 'dash')) { ai.nextAct = ai.clock + 0.8; press(ai, B.DASH, 0.05); }
-      } else if (dd > 5 && dd < 16 && R() < 0.01 * aggro && ((sim.has(a, 'hook') && a.cd.hook <= 0) || (sim.has(a, 'pockettnt') && a.cd.tnt <= 0))) {
-        ai.nextAct = ai.clock + 1.5;
-        if (sim.has(a, 'hook') && a.cd.hook <= 0 && (!sim.has(a, 'pockettnt') || R() < 0.5)) { inp.yaw = Math.atan2(q.x - p.x, q.z - p.z); a.yaw = inp.yaw; press(ai, B.HOOK, 0.05); }
-        else press(ai, B.TNT, 0.05);
-      } else if (sim.has(a, 'forge') && a.info.forge && a.cd.forge <= 0 && R() < 0.03 * aggro && dd < forgeReach(a.info.forge)) {
-        ai.nextAct = ai.clock + 1.2; inp.yaw = Math.atan2(q.x - p.x, q.z - p.z); a.yaw = inp.yaw; press(ai, B.FORGE, 0.05);
-      } else if (dd > 4 && dd < 15 && R() < 0.01 * aggro && sim.has(a, 'freeze') && a.cd.freeze <= 0) {
-        ai.nextAct = ai.clock + 1.2; inp.yaw = Math.atan2(q.x - p.x, q.z - p.z); a.yaw = inp.yaw; press(ai, B.FREEZE, 0.05);
-      } else if (dd > 2 && dd < 6.5 && R() < 0.008 * aggro && sim.has(a, 'blower') && a.blowFuel > 1) {
-        ai.nextAct = ai.clock + 2; press(ai, B.BLOW, rr(0.6, 1.5));
+      } else if (readyForge(a, dd) >= 0 && R() < 0.03 * aggro && a.cd.fany <= 0) {
+        // one of my forged attacks is ready and in reach: aim and use it (hold a chargeable one for a bit)
+        const i = readyForge(a, dd), ff = a.info.forges[i];
+        ai.nextAct = ai.clock + 1.2; inp.yaw = Math.atan2(q.x - p.x, q.z - p.z); a.yaw = inp.yaw; press(ai, FORGE_BITS[i], ff.chg ? rr(0.5, 1.4) : 0.05);
       } else if (dd < 4.5 && dd > 2 && a.grounded && R() < 0.02 * aggro && Math.hypot(a.ctrl.velocity.x, a.ctrl.velocity.z) > 6) {
         ai.nextAct = ai.clock + 1.2; press(ai, B.POUND, 0.05); // slide tackle
       }
       if (sim.has(a, 'pound') && !a.grounded && a.ctrl.velocity.y < 0 && dd < 2.5 && R() < 0.05) press(ai, B.POUND, 0.05);
     }
     if (ai.obj && !ai.obj.dead && !ai.obj.heldBy && d2(ai.obj.body.position) < 1.5 && R() < 0.1) press(ai, B.GRAB, 0.25);
-    if (sim.has(a, 'shield') && a.cd.shield <= 0 && R() < 0.06 * L.edge) {
-      for (const o of others) if (o.state === 'stand' && d2(pos(o)) < 3 && (o.chg || o.dashT > 0 || o.kickT > 0 || (inf && o.zom))) { press(ai, B.SHIELD, 0.05); break; }
-    }
     // ---- edge awareness (easy bots sometimes don't look)
     if (dist > 0.4 && a.grounded && R() < L.edge && !padNear) {
       const feet = p.y - CTRL_FOOT;
@@ -323,13 +313,9 @@ export function botThink(sim, a, dt) {
     if (ai.stuck > 0.6) { if (safeJump()) press(ai, B.JUMP, 0.1); ai.stuck = 0; ai.wander = null; }
     if (R() < (ai.persona === 'chaos' ? 0.01 : 0.002) && safeJump()) press(ai, B.JUMP, 0.1);
   }
-  if (sim.has(a, 'jet') && !a.grounded && !a.padFly && a.airT > 0.2 && a.jetFuel > 0.05 && R() < L.edge + 0.05 && groundAt(sim, p.x, p.y - CTRL_FOOT, p.z) === null) {
-    inp.b |= B.JET;
-    const cx = c[0] - p.x, cz = c[1] - p.z, l = Math.max(0.1, Math.hypot(cx, cz)); inp.mx = cx / l; inp.mz = cz / l; inp.yaw = Math.atan2(inp.mx, inp.mz);
-  }
   for (const x of ai.btn) if (x.from <= ai.clock) inp.b |= x.m;
   // glider owners hold jump on long falls
   if (!a.grounded && a.airT > 0.35 && a.ctrl.velocity.y < -3 && sim.has(a, 'glide')) inp.b |= B.JUMP;
-  if (a.padFly) inp.b &= ~(B.JUMP | B.JET); // riding a pad's arc: don't spoil it
+  if (a.padFly) inp.b &= ~B.JUMP; // riding a pad's arc: don't spoil it
   sim.setInput(a.id, inp);
 }

@@ -17,7 +17,9 @@ export const F = {
 export const CHG_KIND = { throw: 0, push: 1, kick: 2, clap: 3 };
 
 // input buttons
-export const B = { JUMP: 1, GRAB: 2, ACT: 4, DASH: 8, KICK: 16, CLAP: 32, POUND: 64, HOOK: 128, UPPER: 256, BLINK: 512, TNT: 1024, SHIELD: 2048, JET: 4096, FREEZE: 8192, BLOW: 16384, FORGE: 32768 };
+export const B = { JUMP: 1, GRAB: 2, ACT: 4, DASH: 8, KICK: 16, CLAP: 32, POUND: 64, HOOK: 128, UPPER: 256, BLINK: 512, TNT: 1024, SHIELD: 2048, JET: 4096, FREEZE: 8192, BLOW: 16384, FORGE: 32768, F1: 65536, F2: 131072 };
+// the buttons for your three forged attacks (slot 1, 2, 3)
+export const FORGE_BITS = [B.FORGE, B.F1, B.F2];
 
 export const COLORS = ['#ff4757', '#ff9f1a', '#ffd32a', '#7bed9f', '#2ed573', '#1e90ff', '#70a1ff',
   '#a55eea', '#ff6bcb', '#f8f8f8', '#57606f', '#e17055', '#00cec9', '#fd79a8'];
@@ -38,11 +40,8 @@ export const UP_COST = [150, 250, 400, 600, 850];
 export const UP_MAX = 5;
 
 export const MOVES = {
-  dash: { name: 'Dash', icon: '💨', key: 'Shift', cost: 200, desc: 'Burst forward, bowling over anyone in your path' },
   djump: { name: 'Double Jump', icon: '🪽', key: 'Space x2', cost: 220, desc: 'Jump again in mid-air' },
-  kick: { name: 'Dropkick', icon: '🦶', key: 'F (hold)', cost: 350, desc: 'Chargeable flying dropkick. You fall over too.' },
   pound: { name: 'Ground Pound', icon: '☄️', key: 'C in air', cost: 300, desc: 'Slam down and blast a shockwave' },
-  clap: { name: 'Thunder Clap', icon: '👏', key: 'Q (hold)', cost: 450, desc: 'Chargeable shockwave all around you' },
   swing: { name: 'Giant Swing', icon: '🌀', key: 'passive', cost: 400, desc: 'Charging a player throw spins them around you. 1.5x power!' },
   yeet: { name: 'Super Yeet', icon: '🚀', key: 'passive', cost: 500, desc: 'Fully charged throws go 40% further and leave a fire trail' },
   bearhug: { name: 'Bear Hug', icon: '🐻', key: 'passive', cost: 300, desc: 'People you grab take 60% longer to escape' },
@@ -50,19 +49,10 @@ export const MOVES = {
   glide: { name: 'Glider', icon: '🪂', key: 'hold Space', cost: 300, desc: 'Hold jump while falling to glide down slowly' },
   kipup: { name: 'Kip-Up', icon: '🤸', key: 'passive', cost: 250, desc: 'Get back on your feet much faster after being knocked down' },
   sticky: { name: 'Sticky Feet', icon: '🧲', key: 'passive', cost: 200, desc: 'Full grip on ice, never slip on bananas, wind barely moves you' },
-  hook: { name: 'Grapple Hook', icon: '🪝', key: 'G', cost: 400, desc: 'Fire a hook where you aim: zip to walls, or yank players over to you' },
-  upper: { name: 'Uppercut', icon: '🥊', key: 'X', cost: 300, desc: 'Punch whoever is in front of you high into the sky' },
-  blink: { name: 'Blink', icon: '✨', key: 'Z', cost: 350, desc: 'Teleport 7 m where you are heading. Works while grabbed, too!' },
-  pockettnt: { name: 'Pocket TNT', icon: '🧨', key: 'T', cost: 400, desc: 'Pull a lit stick of TNT out of your pocket (every 12 s)' },
   demo: { name: 'Demolisher', icon: '🔨', key: 'passive', cost: 300, desc: 'Everything you throw, hit or slam smashes walls 2.5x harder' },
   rebound: { name: 'Second Wind', icon: '🔁', key: 'passive', cost: 650, desc: 'Once per round, falling off sends you back to a spawn instead of knocking you out' },
-  shield: { name: 'Bubble Shield', icon: '🫧', key: 'H', cost: 350, desc: 'A 3 s bubble: nobody can grab you, hits barely move you and bounce back at the attacker (every 13 s)' },
-  jet: { name: 'Jetpack', icon: '🎒', key: 'J (hold)', cost: 450, desc: 'Hold to fly up for about a second. Refuels when you land. Great for saving yourself' },
-  freeze: { name: 'Freeze Ray', icon: '❄️', key: 'K', cost: 400, desc: 'Freeze whoever you aim at solid for 2.4 s. A hard hit shatters the ice (every 7 s)' },
-  blower: { name: 'Leaf Blower', icon: '🍃', key: 'L (hold)', cost: 350, desc: 'Hold to blast a gale in front of you that pushes people and objects away' },
   rubber: { name: 'Rubber Body', icon: '🏀', key: 'passive', cost: 300, desc: 'You bounce off walls and floors instead of going splat, and big drops don\'t knock you over' },
   cactus: { name: 'Cactus Skin', icon: '🌵', key: 'passive', cost: 300, desc: 'Prickly! Anyone holding you drops you after 1.4 s and stumbles back' },
-  forge: { name: 'Attack Forge', icon: '⭐', key: 'U', cost: 3000, desc: 'Describe your own attack and the game builds it: a fire tornado, a laser beam, a meteor strike… Add amounts ("5 lightning"), weapons to swing or throw, homing, explosions, clones, combos, patterns and moves. Strong but balanced. Re-forge any time for $300' },
   revenge: { name: 'Revenge', icon: '😤', key: 'passive', cost: 350, desc: 'Getting knocked down makes you angry: 4 s of extra speed and much stronger throws and pushes' },
 };
 

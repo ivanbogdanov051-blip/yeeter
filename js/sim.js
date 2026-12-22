@@ -5,7 +5,7 @@ import { createWorld, makeCtrl, makeRagdoll, setGroup, makeObjBody, CTRL_FOOT, V
 import { computePose, makeAnim, ANIM_KEYS, NP } from './character.js';
 import { MAPS, buildMap } from './maps.js';
 import { Builder } from './builder.js';
-import { G, F, B, OBJ, MODES, CHG_KIND, THROWABLE, clamp, lerpAngle, mulberry } from './config.js';
+import { G, F, B, OBJ, MODES, CHG_KIND, THROWABLE, FORGE_BITS, clamp, lerpAngle, mulberry } from './config.js';
 import { botThink, BOT_LEVELS } from './bots.js';
 import { WEAPONS, steerVec } from './forge.js';
 
@@ -110,7 +110,7 @@ export class Sim {
       input: { mx: 0, mz: 0, yaw: 0, pitch: 0, b: 0, pressed: 0, released: 0, fp: 0 },
       grounded: false, coyote: 0, jumps: 1, gVel: new V3(), groundBody: null, airT: 0, fallV: 0,
       holding: null, heldBy: null, stun: 0, ragT: 0, escape: 0, heldT: 0, lastHit: null, thrownBy: null, thrownT: -9, grabLock: false, freeFrom: -1, freeT: -9,
-      cd: { grab: 0, push: 0, dash: 0, kick: 0, clap: 0, pound: 0, hang: 0, slide: 0, wj: 0, hook: 0, upper: 0, blink: 0, tnt: 0, shield: 0, freeze: 0, forge: 0 }, zipT: 0, upT: 0, skidT: 0, chg: null, chgT: 0, hang: null, hangT: 0, slideT: 0, climbT: 0,
+      cd: { grab: 0, push: 0, dash: 0, kick: 0, clap: 0, pound: 0, hang: 0, slide: 0, wj: 0, hook: 0, upper: 0, blink: 0, tnt: 0, shield: 0, freeze: 0, forge: 0, forge0: 0, forge1: 0, forge2: 0, fany: 0 }, zipT: 0, upT: 0, skidT: 0, chg: null, chgT: 0, hang: null, hangT: 0, slideT: 0, climbT: 0,
       pushT: 0, kickT: 0, kickC: 0, poundT: 0, clapT: 0, dashT: 0, knockT: 0, prot: 2, swingA: 0, fire: 0,
       score: 0, cp: 0, lap: 0, respawnT: 0, out: false, inHill: false, ai: {},
       shieldT: 0, jetFuel: 1.1, jetOn: false, frozen: 0, blowFuel: 2.2, blowOn: false, blowX: 0, blowZ: 0, rageT: 0, zom: false, hideT: 0, fanim: null, fspin: 0, fflip: 0,
@@ -329,14 +329,6 @@ export class Sim {
     a.gliding = !frozen && !a.grounded && a.airT > 0.25 && (v.y < -1.5 || a.gliding) && (inp.b & B.JUMP) && !a.holding && a.poundT <= 0 && a.kickT <= 0 && this.has(a, 'glide');
     if (a.gliding) { v.y += (-1.2 - v.y) * (1 - Math.exp(-20 * dt)); if (a.padFly) a.zipT = 0; }
     if ((a.grounded && this.t - (a.padFlyT || 0) > 0.3) || a.zipT <= 0) a.padFly = false;
-    // jetpack: hold to thrust upward while there's fuel; it refuels on the ground
-    a.jetOn = !frozen && !!(inp.b & B.JET) && a.jetFuel > 0 && this.has(a, 'jet') && a.poundT <= 0 && a.kickT <= 0;
-    if (a.jetOn) {
-      const top = 8.5 * (1 - this.carryMass(a) / 260);
-      if (v.y < top) v.y += (top - v.y) * (1 - Math.exp(-7 * dt));
-      a.jetFuel -= dt; a.fallV = 0; a.gliding = false; a.slideT = 0; if (a.padFly) a.zipT = 0;
-      if ((this.tick & 7) === 0) this.fx('jet', c.position.x, c.position.y - CTRL_FOOT, c.position.z);
-    } else if (a.grounded) a.jetFuel = Math.min(1.1, a.jetFuel + dt * 0.8);
     // facing
     const aim = charging || a.holding || inp.fp || a.blowOn;
     let ty = a.yaw;
@@ -376,20 +368,12 @@ export class Sim {
       a.chgT += dt * (1 + 0.14 * this.up(a, 'chg'));
       if (!(inp.b & B.ACT)) {
         if (a.chg === 'throw' && a.holding) this.release(a, Math.min(1, a.chgT / 1.1), false);
-        else if (a.chg === 'push') this.push(a, Math.min(1, a.chgT / 0.9));
+        else if (a.chg === 'push') {
+          const k = Math.min(1, a.chgT / 0.9), fs = a.info.forges || [], pi = fs.findIndex((ff, i) => ff && ff.passive && a.cd['forge' + i] <= 0);
+          if (pi >= 0) this.forgeUse(a, pi, 0.75 + 0.5 * k); else this.push(a, k);
+        }
         a.chg = null;
       } else if (a.chg === 'throw' && !a.holding) a.chg = null;
-    }
-    if (this.has(a, 'kick') && (inp.pressed & B.KICK) && a.cd.kick <= 0 && !a.chg) { a.chg = 'kick'; a.chgT = 0; }
-    if (a.chg === 'kick') { a.chgT += dt; if (!(inp.b & B.KICK)) { this.dropkick(a, Math.min(1, a.chgT / 0.8)); a.chg = null; } }
-    if (this.has(a, 'clap') && (inp.pressed & B.CLAP) && a.cd.clap <= 0 && !a.chg) { a.chg = 'clap'; a.chgT = 0; }
-    if (a.chg === 'clap') { a.chgT += dt; if (!(inp.b & B.CLAP)) { this.clap(a, Math.min(1, a.chgT / 1.0)); a.chg = null; } }
-    if (this.has(a, 'dash') && (inp.pressed & B.DASH) && a.cd.dash <= 0) {
-      a.cd.dash = 1.5; a.dashT = 0.24; a.slideT = 0;
-      let dx = inp.mx, dz = inp.mz; const l = Math.hypot(dx, dz);
-      if (l < 0.2) { dx = Math.sin(a.yaw); dz = Math.cos(a.yaw); } else { dx /= l; dz /= l; a.yaw = Math.atan2(dx, dz); }
-      a.ctrl.velocity.set(dx * 23, Math.max(a.ctrl.velocity.y, 2), dz * 23);
-      const p = a.ctrl.position; this.fx('dash', p.x, p.y, p.z, a.yaw);
     }
     if ((inp.pressed & B.POUND) && a.grounded && a.cd.slide <= 0 && !a.holding && !a.chg && a.dashT <= 0) {
       const v = a.ctrl.velocity, hs = Math.hypot(v.x - a.gVel.x, v.z - a.gVel.z);
@@ -401,18 +385,19 @@ export class Sim {
         const p = a.ctrl.position; this.fx('slide', p.x, p.y - CTRL_FOOT, p.z);
       }
     }
-    // shop abilities
-    if ((inp.pressed & B.HOOK) && this.has(a, 'hook') && a.cd.hook <= 0) this.hook(a);
-    if ((inp.pressed & B.UPPER) && this.has(a, 'upper') && a.cd.upper <= 0 && !a.holding) this.uppercut(a);
-    if ((inp.pressed & B.BLINK) && this.has(a, 'blink') && a.cd.blink <= 0) this.blink(a);
-    if ((inp.pressed & B.TNT) && this.has(a, 'pockettnt') && a.cd.tnt <= 0 && !a.holding && this.objs.length < 58) this.pocketTnt(a);
-    if ((inp.pressed & B.SHIELD) && this.has(a, 'shield') && a.cd.shield <= 0) { a.cd.shield = 13; a.shieldT = 3; const p = a.ctrl.position; this.fx('shield', p.x, p.y, p.z, a.id); }
-    if ((inp.pressed & B.FREEZE) && this.has(a, 'freeze') && a.cd.freeze <= 0) this.freezeRay(a);
-    if ((inp.pressed & B.FORGE) && this.has(a, 'forge') && a.info.forge && a.cd.forge <= 0 && !a.holding) this.forgeUse(a);
-    // leaf blower: hold to blow. Needs a little fuel to start, refills while you're not blowing
-    const blowing = (inp.b & B.BLOW) && this.has(a, 'blower') && a.blowFuel > 0 && (a.blowOn || a.blowFuel > 0.4) && !a.chg;
-    if (blowing) { a.blowOn = true; a.blowFuel -= dt; this.blowAt(a, dt); }
-    else { a.blowOn = false; a.blowFuel = Math.min(2.2, a.blowFuel + dt * 0.45); }
+    // your forged attacks (up to 3, each on its own key): tap to use, or hold a chargeable one and let go
+    const fs = a.info.forges || [];
+    if (a.fchg) {
+      const fc = a.fchg, ff = fs[fc.i]; fc.t += dt;
+      if (!ff || a.holding || a.chg) { a.fchg = null; a.fanim = null; }
+      else if (!(inp.b & FORGE_BITS[fc.i]) || fc.t > 2.4) { a.fchg = null; a.fanim = null; this.forgeUse(a, fc.i, 0.6 + 0.9 * Math.min(1, fc.t / 1.2)); }
+    }
+    if (!a.fchg && !a.chg && !a.holding && a.cd.fany <= 0) for (let i = 0; i < fs.length; i++) {
+      const ff = fs[i]; if (!ff || ff.passive || !(inp.pressed & FORGE_BITS[i]) || a.cd['forge' + i] > 0) continue;
+      if (ff.chg) { a.fchg = { i, t: 0 }; a.fanim = { k: 'hold', t0: this.t, dur: 99, alt: 0 }; const p = a.ctrl.position; this.fx('fchg', a.id, p.x, p.y, p.z, ff.color); }
+      else this.forgeUse(a, i, 1);
+      break;
+    }
     if (this.has(a, 'pound') && (inp.pressed & B.POUND) && !a.grounded && a.airT > 0.08 && a.cd.pound <= 0 && a.poundT <= 0) {
       a.cd.pound = 2.5; a.poundT = 2;
       a.ctrl.velocity.set(a.ctrl.velocity.x * 0.2, -24, a.ctrl.velocity.z * 0.2);
@@ -596,108 +581,10 @@ export class Sim {
       ob.body.wakeUp(); ob.thrower = a.id; ob.thrownT = this.t; ob.armed = true;
     }
   }
-  dropkick(a, c) {
-    a.cd.kick = 3.5; a.kickT = 0.65; a.kickC = c;
-    const fx = Math.sin(a.input.yaw), fz = Math.cos(a.input.yaw);
-    a.yaw = a.input.yaw;
-    a.ctrl.velocity.set(fx * (11 + 8 * c), 4.5 + 2.5 * c, fz * (11 + 8 * c));
-    const p = a.ctrl.position; this.fx('kick', p.x, p.y, p.z, c);
-  }
   // ---------------------------------------------------------------- shop abilities
   aimDir(a) {
     const inp = a.input, pitch = a.bot ? 0.08 : inp.pitch, yaw = a.bot ? a.yaw : inp.yaw, cp = Math.cos(pitch);
     return [Math.sin(yaw) * cp, Math.sin(pitch), Math.cos(yaw) * cp];
-  }
-  // grapple hook: yank a player (or object) to you, or zip yourself to a wall
-  hook(a) {
-    a.cd.hook = 3.5;
-    const [dx, dy, dz] = this.aimDir(a), c = a.ctrl.position, ox = c.x, oy = c.y + 0.5, oz = c.z, R = 24;
-    let best = null, bd = R;
-    for (const o of this.actors) {
-      if (o === a || (o.state !== 'stand' && o.state !== 'rag') || o.heldBy || o.prot > 0 || o.shieldT > 0) continue;
-      const p = this.chestPos(o), vx = p.x - ox, vy = p.y - oy, vz = p.z - oz, t = vx * dx + vy * dy + vz * dz;
-      if (t < 1 || t > bd) continue;
-      if (Math.hypot(vx - dx * t, vy - dy * t, vz - dz * t) < 1.1 + t * 0.05) { bd = t; best = o; }
-    }
-    rf.set(ox, oy, oz); rt.set(ox + dx * R, oy + dy * R, oz + dz * R); ray.reset();
-    this.world.raycastClosest(rf, rt, { collisionFilterMask: G.STATIC | G.OBJ, skipBackfaces: true }, ray);
-    if (best && (!ray.hasHit || bd < ray.distance)) {
-      if (best.state === 'stand') this.ragdollify(best, 0, 0, 0, 1.3);
-      const p = best.parts[1].position, ex = ox - p.x, ey = oy - p.y, ez = oz - p.z, l = Math.max(0.5, Math.hypot(ex, ey, ez));
-      const sp = Math.min(19, l * 1.5 + 6);
-      for (const q of best.parts) { q.velocity.set(ex / l * sp, ey / l * sp + 4, ez / l * sp); q.wakeUp(); }
-      best.stun = Math.max(best.stun, 1.3); best.lastHit = { by: a.id, t: this.t }; best.thrownBy = a.id; best.thrownT = this.t;
-      this.fx('hook', ox, oy, oz, p.x, p.y, p.z, 1);
-    } else if (ray.hasHit) {
-      const hp = ray.hitPointWorld, ud = ray.body.ud;
-      if (ud && ud.kind === 'obj' && !ud.obj.heldBy) {
-        const b = ray.body, ex = ox - hp.x, ey = oy - hp.y, ez = oz - hp.z, l = Math.max(0.5, Math.hypot(ex, ey, ez)), mf = clamp(Math.sqrt(12 / OBJ[ud.obj.type].mass), 0.4, 1.3);
-        b.velocity.set(ex / l * 15 * mf, (ey / l * 15 + 4) * mf, ez / l * 15 * mf); b.wakeUp();
-        ud.obj.thrower = a.id; ud.obj.thrownT = this.t;
-      } else {
-        // zip toward the hook point
-        const ex = hp.x - ox, ey = hp.y - oy, ez = hp.z - oz, l = Math.max(0.5, Math.hypot(ex, ey, ez)), sp = Math.min(20, 8 + l * 0.9);
-        a.ctrl.velocity.set(ex / l * sp, Math.max(5, ey / l * sp + 5), ez / l * sp);
-        a.grounded = false; a.slideT = 0; a.hang = null; a.zipT = 0.45;
-      }
-      this.fx('hook', ox, oy, oz, hp.x, hp.y, hp.z, 0);
-    } else this.fx('hook', ox, oy, oz, ox + dx * 14, oy + dy * 14, oz + dz * 14, 2);
-  }
-  uppercut(a) {
-    a.cd.upper = 2.2; a.upT = 0.3;
-    const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw), cp = a.ctrl.position;
-    const pw = (1 + 0.15 * this.up(a, 'str')) * (a.bot ? (BOT_LEVELS[this.host.botLevel] || BOT_LEVELS.normal).power : 1);
-    let hit = false;
-    for (const o of this.actors) {
-      if (o === a || o.state === 'dead' || o.state === 'fin' || o.heldBy) continue;
-      const p = this.chestPos(o), dx = p.x - cp.x, dz = p.z - cp.z, hd = Math.hypot(dx, dz);
-      if (hd > 1.8 || Math.abs(p.y - cp.y) > 1.6) continue;
-      if (hd > 0.6 && (dx * fx + dz * fz) / hd < 0.3) continue;
-      this.knock(o, fx * 3 * pw, 17 * pw, fz * 3 * pw, a.id, 2.2, true);
-      if (o.state === 'rag') o.parts[1].angularVelocity.set(-fz * 10, 0, fx * 10);
-      this.fx('upper', p.x, p.y, p.z); hit = true;
-    }
-    for (const ob of this.objs) {
-      if (ob.heldBy || ob.dead) continue;
-      const p = ob.body.position, dx = p.x - cp.x, dz = p.z - cp.z, hd = Math.hypot(dx, dz);
-      if (hd > 1.8 || Math.abs(p.y - cp.y) > 1.6 || (hd > 0.6 && (dx * fx + dz * fz) / hd < 0.3)) continue;
-      const mf = clamp(Math.sqrt(12 / OBJ[ob.type].mass), 0.3, 1.5);
-      ob.body.velocity.y += 14 * mf; ob.body.velocity.x += fx * 3; ob.body.velocity.z += fz * 3; ob.body.wakeUp(); ob.thrower = a.id; ob.thrownT = this.t; ob.armed = true;
-    }
-    this.blastBreak(cp.x + fx * 1.0, cp.y + 0.3, cp.z + fz * 1.0, 1.2, 12 * pw, a.id);
-    if (!hit) this.fx('whoosh', cp.x + fx * 0.8, cp.y + 0.5, cp.z + fz * 0.8);
-  }
-  // short teleport where you're heading; stops at walls
-  blink(a) {
-    a.cd.blink = 5;
-    const inp = a.input, c = a.ctrl.position;
-    let dx = inp.mx, dz = inp.mz; const l = Math.hypot(dx, dz);
-    if (l < 0.2) { dx = Math.sin(a.yaw); dz = Math.cos(a.yaw); } else { dx /= l; dz /= l; }
-    let dist = 7;
-    rf.set(c.x, c.y, c.z); rt.set(c.x + dx * dist, c.y, c.z + dz * dist); ray.reset();
-    this.world.raycastClosest(rf, rt, { collisionFilterMask: G.STATIC, skipBackfaces: true }, ray);
-    if (ray.hasHit) dist = Math.max(0, ray.distance - 0.6);
-    const x0 = c.x, y0 = c.y, z0 = c.z;
-    if (a.holding) this.release(a, 0, true);
-    c.set(c.x + dx * dist, c.y + 0.05, c.z + dz * dist);
-    a.hang = null; a.slideT = 0; a.prot = Math.max(a.prot, 0.3);
-    this.fx('blink', x0, y0, z0, c.x, c.y, c.z);
-  }
-  blinkFree(o) {
-    const h = o.heldBy; o.cd.blink = 5;
-    const fx = Math.sin(h.yaw), fz = Math.cos(h.yaw), p0 = o.parts[1].position, x0 = p0.x, y0 = p0.y, z0 = p0.z;
-    this.release(h, 0, true, true);
-    const hp = h.ctrl.position;
-    for (const q of o.parts) { q.position.x += hp.x - fx * 4.5 - x0; q.position.z += hp.z - fz * 4.5 - z0; q.velocity.set(0, 1, 0); }
-    o.stun = 0;
-    this.fx('blink', x0, y0, z0, o.parts[1].position.x, o.parts[1].position.y, o.parts[1].position.z);
-  }
-  pocketTnt(a) {
-    a.cd.tnt = 12;
-    const p = a.ctrl.position, fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
-    const ob = this.spawnObj('tnt', p.x + fx * 0.8, p.y + 0.9, p.z + fz * 0.8, 0, 0, 0, { life: 14 });
-    ob.armed = true; ob.fuse = 4.5; ob.thrower = a.id; ob.thrownT = this.t; ob.keep = true;
-    this.grabObj(a, ob);
   }
   // ---- Attack Forge: run a player's custom attack (see forge.js for how it's built and balanced)
   forgePoint(a, range) {
@@ -719,19 +606,61 @@ export class Sim {
     if (best) { const p = this.chestPos(best); x = p.x; z = p.z; const g = this.groundAt(x, p.y + 0.5, z, 6); y = g ?? p.y - 0.8; }
     return [x, y, z];
   }
-  forgeUse(a) {
-    const f = a.info.forge, A = FANIM[f.anim] || FANIM.none; a.cd.forge = f.cd;
+  forgeUse(a, i = 0, mul = 1) {
+    let f = a.info.forges?.[i]; if (!f) return;
+    a.cd['forge' + i] = f.cd; a.cd.fany = 0.45;
+    if (mul !== 1) f = { ...f, power: f.power * mul, radius: f.radius * (0.85 + 0.15 * mul), range: f.range * (0.9 + 0.1 * mul) };
+    const A = FANIM[f.anim] || FANIM.none;
+    if (f.tele) this.forgeTele(a);
     const c = a.ctrl.position, yaw = a.bot ? a.yaw : a.input.yaw; a.yaw = yaw;
     // the move you do when you use it: some of them throw you in the air
     a.fanim = f.anim ? { k: f.anim, t0: this.t, dur: A.dur, alt: 0 } : null;
     if (f.anim === 'leap') { a.ctrl.velocity.y = Math.max(a.ctrl.velocity.y, 8.5); a.ctrl.velocity.x += Math.sin(yaw) * 3; a.ctrl.velocity.z += Math.cos(yaw) * 3; }
     else if (f.anim === 'flip') a.ctrl.velocity.y = Math.max(a.ctrl.velocity.y, 6.5);
     else if (f.anim === 'float') a.ctrl.velocity.y = Math.max(a.ctrl.velocity.y, 4.5);
-    this.fx('fcast', a.id, c.x, c.y - CTRL_FOOT, c.z, f.anim || '', f.color);
+    this.fx('fcast', a.id, c.x, c.y - CTRL_FOOT, c.z, f.anim || '', f.color, i, mul > 1.2 ? 1 : 0);
     const cast = { hits: new Map() }, go = () => this.forgeFire(a, f, cast);
     if (f.anim === 'leap') this.forgeQ.push({ t: this.t + 0.25, until: this.t + 1.2, land: a, fn: go }); // goes off when you land
     else if (A.at > 0) this.forgeQ.push({ t: this.t + A.at, fn: go });
     else go();
+  }
+  // teleport: blink up to whoever you're aiming at (or 8 m ahead) before the attack goes off. Needs floor there, can't go through walls
+  forgeTele(a) {
+    const c = a.ctrl.position, [dx, , dz] = this.aimDir(a), hl = Math.hypot(dx, dz) || 1, ux = dx / hl, uz = dz / hl;
+    let best = null, bd = 13;
+    for (const o of this.actors) {
+      if (o === a || (o.state !== 'stand' && o.state !== 'rag') || o.heldBy || o.hideT > 0) continue;
+      const p = this.chestPos(o), vx = p.x - c.x, vz = p.z - c.z, d = Math.hypot(vx, vz);
+      if (d < 2.5 || d > bd || Math.abs(p.y - c.y) > 5) continue;
+      if (a.bot ? o !== a.ai?.target : (vx * ux + vz * uz) / d < 0.8) continue;
+      bd = d; best = o;
+    }
+    let tx = c.x + ux * 8, tz = c.z + uz * 8;
+    if (best) { const p = this.chestPos(best), d = Math.hypot(p.x - c.x, p.z - c.z); tx = p.x - (p.x - c.x) / d * 1.6; tz = p.z - (p.z - c.z) / d * 1.6; }
+    // stop short of a wall
+    rf.set(c.x, c.y + 0.3, c.z); rt.set(tx, c.y + 0.3, tz); ray.reset();
+    this.world.raycastClosest(rf, rt, { collisionFilterMask: G.STATIC, skipBackfaces: true }, ray);
+    if (ray.hasHit) { const d = Math.hypot(tx - c.x, tz - c.z), h = Math.max(0, ray.distance - 0.6) / (d || 1); tx = c.x + (tx - c.x) * h; tz = c.z + (tz - c.z) * h; }
+    for (const k of [1, 0.75, 0.5, 0.3]) {
+      const x = c.x + (tx - c.x) * k, z = c.z + (tz - c.z) * k, g = this.groundAt(x, c.y + 1.5, z, 6);
+      if (g == null || Math.hypot(x - c.x, z - c.z) < 1) continue;
+      const from = [c.x, c.y, c.z];
+      c.set(x, g + CTRL_FOOT + 0.05, z); a.ctrl.velocity.set(0, Math.max(0, a.ctrl.velocity.y), 0);
+      if (best) a.yaw = Math.atan2(this.chestPos(best).x - x, this.chestPos(best).z - z);
+      this.fx('blink', ...from, x, g + CTRL_FOOT, z);
+      return;
+    }
+  }
+  // something extra where it hits: a lightning bolt, an explosion, ice, fire or a geyser (a few per use at most)
+  forgeOnHit(a, f, cast, o, p) {
+    const g = this.groundAt(p.x, p.y + 0.5, p.z, 5) ?? p.y - 1, x = p.x, z = p.z;
+    const sub = (el, eff) => ({ ...f, onhit: null, boom: null, elem: el, elems: [], eff, power: f.power * 0.55, color: { lightning: '#fff3a0', fire: '#ff7a2a', ice: '#a8e6ff', earth: '#c08a4a' }[el] || f.color });
+    const k = f.onhit;
+    if (k === 'lightning') this.forgeQ.push({ t: this.t + 0.15, fn: () => { this.fx('fbolt', x, g, z, '#fff3a0'); this.forgeBlast(a, sub('lightning', 'launch'), cast, x, g, z, 2.2, 'pop', o); } });
+    else if (k === 'boom') this.forgeQ.push({ t: this.t + 0.1, fn: () => this.forgeBlast(a, sub('fire', 'push'), cast, x, g, z, 2.8, 'boom', o) });
+    else if (k === 'ice') { if (o.state === 'rag') o.frozen = Math.max(o.frozen, 1.6); this.fx('crack', x, p.y, z); this.forgeBlast(a, sub('ice', 'push'), cast, x, g, z, 2.2, 'pop', o); }
+    else if (k === 'fire') { o.fire = Math.max(o.fire || 0, 3.5); this.forgeBlast(a, sub('fire', 'push'), cast, x, g, z, 2.2, 'pop', o); }
+    else if (k === 'launch') this.forgeQ.push({ t: this.t + 0.25, fn: () => { this.fx('erupt', x, g, z); this.forgeBlast(a, sub('earth', 'launch'), cast, x, g, z, 1.9, 'pop'); } });
   }
   // the attack goes off: once, or 2-3 times for a combo. Knocked over mid-move cancels the rest.
   forgeFire(a, f, cast) {
@@ -1089,6 +1018,7 @@ export class Sim {
       if (hasEl('silly') && this.objs.length < 56 && this.rng() < 0.6) { const b = this.spawnObj(this.rng() < 0.5 ? 'banana' : 'duck', p.x, p.y + 1.5, p.z, 0, 3, 0, { life: 12 }); b.thrower = a.id; b.thrownT = this.t; }
     }
     this.fx('forgehit', p.x, p.y, p.z, f.color, fe(f));
+    if (f.onhit && cast && (cast.on = (cast.on || 0) + 1) <= 4) this.forgeOnHit(a, f, cast, o, p);
     // lightning that comes along with a weapon, an orbit, a mine or as an extra: a bolt from the sky on whoever got hit
     if (hasEl('lightning') && f.shape !== 'projectile' && (els.includes('lightning') || f.weapon || f.shape === 'orbit' || f.shape === 'trap')) { const g = this.groundAt(p.x, p.y, p.z, 4); this.fx('fbolt', p.x, g ?? p.y - 1, p.z, '#fff3a0'); }
   }
@@ -1101,59 +1031,6 @@ export class Sim {
       ob.body.velocity.set(ob.body.velocity.x + nx * f.power * mf * s, ob.body.velocity.y + (f.eff === 'launch' ? 14 : 6) * mf, ob.body.velocity.z + nz * f.power * mf * s);
       ob.body.wakeUp(); ob.thrower = a.id; ob.thrownT = this.t; ob.armed = true;
     }
-  }
-  // freeze ray: whoever you aim at turns to ice for a moment
-  freezeRay(a) {
-    a.cd.freeze = 7;
-    const [dx, dy, dz] = this.aimDir(a), c = a.ctrl.position, ox = c.x, oy = c.y + 0.5, oz = c.z, R = 22;
-    let best = null, bd = R;
-    for (const o of this.actors) {
-      if (o === a || (o.state !== 'stand' && o.state !== 'rag') || o.heldBy || o.prot > 0) continue;
-      const p = this.chestPos(o), vx = p.x - ox, vy = p.y - oy, vz = p.z - oz, t = vx * dx + vy * dy + vz * dz;
-      if (t < 0.5 || t > bd) continue;
-      if (Math.hypot(vx - dx * t, vy - dy * t, vz - dz * t) < 1.0 + t * 0.05) { bd = t; best = o; }
-    }
-    rf.set(ox, oy, oz); rt.set(ox + dx * R, oy + dy * R, oz + dz * R); ray.reset();
-    this.world.raycastClosest(rf, rt, { collisionFilterMask: G.STATIC, skipBackfaces: true }, ray);
-    if (best && (!ray.hasHit || bd < ray.distance)) {
-      const p = this.chestPos(best);
-      if (best.shieldT > 0) { this.fx('freeze', ox, oy, oz, p.x, p.y, p.z, 0); this.fx('shieldhit', p.x, p.y, p.z); return; }
-      if (best.state === 'stand') this.ragdollify(best, dx * 3, 1.5, dz * 3, 2.4);
-      else best.stun = Math.max(best.stun, 2.4);
-      best.frozen = 2.4; best.lastHit = { by: a.id, t: this.t };
-      this.fx('freeze', ox, oy, oz, p.x, p.y, p.z, 1);
-    } else {
-      const d = ray.hasHit ? ray.distance : 16;
-      this.fx('freeze', ox, oy, oz, ox + dx * d, oy + dy * d, oz + dz * d, 2);
-    }
-  }
-  // leaf blower: a cone of wind that shoves people and things away
-  blowAt(a, dt) {
-    const yaw = a.bot ? a.yaw : a.input.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw), c = a.ctrl.position, R = 8.5;
-    for (const o of this.actors) {
-      if (o === a || (o.state !== 'stand' && o.state !== 'rag') || o.heldBy) continue;
-      const p = this.chestPos(o), dx = p.x - c.x, dz = p.z - c.z, hd = Math.hypot(dx, dz);
-      if (hd > R || hd < 0.01 || Math.abs(p.y - c.y) > 2.5 || (dx * fx + dz * fz) / hd < 0.72) continue;
-      const k = (1 - hd / R * 0.6) * (o.shieldT > 0 ? 0.3 : 1) * (1 - 0.06 * this.up(o, 'wt')), sp = 12 * k;
-      if (o.state === 'stand') { o.blowX += fx * sp; o.blowZ += fz * sp; }
-      else for (const q of o.parts) { q.velocity.x += fx * sp * 2.2 * dt; q.velocity.z += fz * sp * 2.2 * dt; q.velocity.y += sp * 0.4 * dt; }
-      if (o.prot <= 0) o.lastHit = { by: a.id, t: this.t };
-      if (o.fire > 0) o.fire = 0; // blows the flames out
-    }
-    for (const ob of this.objs) {
-      if (ob.heldBy || ob.dead) continue;
-      const p = ob.body.position, dx = p.x - c.x, dz = p.z - c.z, hd = Math.hypot(dx, dz);
-      if (hd > R || hd < 0.01 || Math.abs(p.y - c.y) > 2.5 || (dx * fx + dz * fz) / hd < 0.72) continue;
-      const mf = clamp(Math.sqrt(12 / OBJ[ob.type].mass), 0.2, 1.6), sp = 30 * (1 - hd / R * 0.6) * mf * dt;
-      ob.body.velocity.x += fx * sp; ob.body.velocity.z += fz * sp; ob.body.velocity.y += sp * 0.25; ob.body.wakeUp();
-      ob.thrower = a.id; ob.thrownT = this.t;
-    }
-  }
-  clap(a, c) {
-    a.cd.clap = 4.5; a.clapT = 0.3;
-    const p = a.ctrl.position, r = 3 + 3.2 * c, pw = (10 + 11 * c) * (1 + 0.15 * this.up(a, 'str'));
-    this.shockwave(a, p.x, p.y, p.z, r, pw);
-    this.fx('clap', p.x, p.y + 0.4, p.z, r);
   }
   shockwave(a, x, y, z, r, pw, skip = null, byId = a ? a.id : null) {
     this.blastBreak(x, y, z, r * 1.2, pw * 2.3, byId, 0.4);
@@ -1231,7 +1108,6 @@ export class Sim {
   updateRag(o, dt) {
     o.ragT += dt;
     if (o.heldBy) {
-      if ((o.input.pressed & B.BLINK) && this.has(o, 'blink') && o.cd.blink <= 0) this.blinkFree(o);
       return;
     }
     if (o.cannon) this.cannonCheck(o);
@@ -1802,6 +1678,9 @@ export class Sim {
         const p = Math.sin(Math.min(1, u * 1.4) * Math.PI); T.aLz = T.aRz = 1.2 * p + 0.15; T.aLx = T.aRx = -1.2 * p; T.aLe = T.aRe = 0.9 * p; T.lean = -0.35 * p; T.head = -0.5 * p; T.crouch = 0.15 * p; T.twist = Math.sin(e * 60) * 0.03 * p;
       } else if (fa.k === 'float') {
         T.bob = 0.3 * Math.sin(Math.min(1, u) * Math.PI); T.lLx = T.lRx = 0.25; T.lLk = T.lRk = 0.5; T.aLz = T.aRz = 0.9; T.aLx = T.aRx = -0.4 + Math.sin(e * 6) * 0.15; T.aLe = T.aRe = 0.4; T.head = -0.15;
+      } else if (fa.k === 'hold') {
+        // holding a chargeable attack: gather it in, shaking harder the longer you hold
+        const k = Math.min(1, e / 0.6), q = Math.min(1, e / 1.2); T.crouch = 0.3 * k; T.aLx = T.aRx = 0.7 * k; T.aLe = T.aRe = 1.4 * k; T.aLz = T.aRz = 0.3; T.lean = 0.15; T.twist = Math.sin(e * 55) * 0.1 * q; T.lLx = -0.35; T.lRx = 0.35;
       } else if (fa.k === 'charge') {
         // crouch and gather it in (shaking), then both hands thrust forward
         if (u < 0.68) { const k = u / 0.68; T.crouch = 0.3 * k; T.aLx = T.aRx = 0.7 * k; T.aLe = T.aRe = 1.4 * k; T.aLz = T.aRz = 0.3; T.lean = 0.15; T.twist = Math.sin(e * 55) * 0.07 * k; T.lLx = -0.35; T.lRx = 0.35; }

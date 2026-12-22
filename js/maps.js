@@ -2111,7 +2111,7 @@ export const MAPS = {
             if (Math.random() < 0.3) view.fx.trail(gx, m.position.y - 0.7, gz, '#bcd4ff', 0.5, 0.6);
           }
           // midnight: the bell tolls and the lights dim
-          const E = view.engine;
+          const E = view.engine?.hemi && view.engine.sun ? view.engine : null;
           if (E && !base) base = [E.hemi.intensity, E.sun.intensity];
           if (E && base) { const k = 1 - 0.45 * clamp(mid, 0, 1); E.hemi.intensity = base[0] * k; E.sun.intensity = base[1] * k; }
           if (mid > 0.5 && !tolled) { tolled = 1; view.app?.sfx?.play('ding', [-27.5 * S, 5, 2.4 * S], 1); view.fx.ring(-27.5 * S, 5.2, 2.4 * S, 3, '#ffe9a8', 0.8); }

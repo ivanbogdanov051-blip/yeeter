@@ -3,7 +3,7 @@ import { Sim } from './sim.js';
 import { VOTE_MAPS } from './maps.js';
 import { TICK, SNAP_EVERY, MAX_PLAYERS, START_MONEY, PLACE_MONEY, KO_MONEY, UPGRADES, MOVES, MODES, UP_MAX,
   COLORS, BOT_NAMES, upCost, power, cleanAcc, randomAcc } from './config.js';
-import { forgeAttack, cleanForgeText, FORGE_COST, REFORGE_COST, BOT_FORGE } from './forge.js';
+import { forgeAttack, cleanForgeText, cleanKey, cleanLabel, defaultLabel, FORGE_SLOTS, SELL_BACK, DEFAULT_KEYS, BOT_FORGE } from './forge.js';
 
 export class Server {
   constructor(code) {
@@ -57,7 +57,7 @@ export class Server {
     this.dirty = true;
   }
   makeInfo(id, name, color, bot) {
-    return { id, name, color, bot, money: START_MONEY, up: { str: 0, spd: 0, jmp: 0, bal: 0, grip: 0, chg: 0, wt: 0 }, moves: [], spent: 0, wins: 0, kos: 0, vMap: null, vMode: null };
+    return { id, name, color, bot, money: START_MONEY, up: { str: 0, spd: 0, jmp: 0, bal: 0, grip: 0, chg: 0, wt: 0 }, moves: [], forges: [null, null, null], spent: 0, wins: 0, kos: 0, vMap: null, vMode: null };
   }
   addBot() {
     if (this.players.size >= MAX_PLAYERS) return;
@@ -83,7 +83,9 @@ export class Server {
         if (m.kind === 'map' && VOTE_MAPS.includes(m.v)) p.vMap = m.v;
         if (m.kind === 'mode' && MODES[m.v]) p.vMode = m.v;
         this.dirty = true; break;
-      case 'buy': this.buy(p, m.item, m.text); break;
+      case 'buy': this.buy(p, m.item, m); break;
+      case 'sell': this.sellForge(p, m.slot | 0); break;
+      case 'forgeset': this.setForgeKey(p, m.slot | 0, m.key, m.label); break;
       case 'start': if (this.isHost(id) && this.phase === 'lobby') this.startRound(); break;
       case 'bots':
         if (!this.isHost(id)) break;
@@ -98,16 +100,24 @@ export class Server {
     }
   }
   isHost(id) { return this.links.get(id) && !this.links.get(id).remote; }
-  buy(p, item, text) {
+  // the keys and the phone-button label of an attack: unique among your own attacks
+  keyFor(p, slot, want) {
+    const used = p.forges.map((x, i) => i !== slot && x ? x.key : null);
+    const k = cleanKey(want);
+    if (k && !used.includes(k)) return k;
+    return [DEFAULT_KEYS[slot], ...DEFAULT_KEYS].find(x => !used.includes(x));
+  }
+  buy(p, item, m = {}) {
     if (this.phase === 'round' && !this.sim.lobby) return;
     if (item === 'forge') {
-      // the Attack Forge: the player's description becomes their own attack (re-forging is cheap)
-      const t = cleanForgeText(p.bot ? BOT_FORGE[Math.floor(Math.random() * BOT_FORGE.length)] : text);
+      // the Attack Forge: your description becomes one of your (up to 3) attacks, priced by how strong it is
+      const slot = m.slot | 0; if (slot < 0 || slot >= FORGE_SLOTS || p.forges[slot]) return;
+      const t = cleanForgeText(p.bot ? BOT_FORGE[Math.floor(Math.random() * BOT_FORGE.length)] : m.text);
       if (t.length < 2) return;
-      const own = p.moves.includes('forge'), c = own ? REFORGE_COST : FORGE_COST;
-      if (p.money < c) return;
-      p.money -= c; p.spent += own ? 0 : c; p.forge = forgeAttack(t);
-      if (!own) p.moves.push('forge');
+      const lvl = p.bot ? 1 + Math.floor(Math.random() * 3) : m.lvl, a = forgeAttack(t, lvl);
+      if (p.money < a.price) return;
+      a.key = this.keyFor(p, slot, m.key); a.label = cleanLabel(m.label) || defaultLabel(a.name); a.paid = a.price;
+      p.money -= a.price; p.spent += a.price; p.forges[slot] = a;
       this.fx(['buy', p.id, item]); this.dirty = true;
       return;
     }
@@ -122,7 +132,21 @@ export class Server {
     this.fx(['buy', p.id, item]);
     this.dirty = true;
   }
+  // sell an attack back for part of what you paid, to free its slot for a new one
+  sellForge(p, slot) {
+    const a = p.forges[slot]; if (!a || (this.phase === 'round' && !this.sim.lobby)) return;
+    p.money += Math.round(a.paid * SELL_BACK / 10) * 10; p.spent = Math.max(0, p.spent - a.paid); p.forges[slot] = null;
+    this.fx(['buy', p.id, 'sell']); this.dirty = true;
+  }
+  setForgeKey(p, slot, key, label) {
+    const a = p.forges[slot]; if (!a) return;
+    a.key = this.keyFor(p, slot, key); const l = cleanLabel(label); if (l) a.label = l;
+    this.dirty = true;
+  }
   botShop(p) {
+    // now and then a bot forges an attack into a free slot (at most two)
+    const free = p.forges.findIndex(x => !x);
+    if (free >= 0 && free < 2 && Math.random() < 0.35) this.buy(p, 'forge', { slot: free });
     const items = [...Object.keys(UPGRADES), ...Object.keys(MOVES)];
     for (let n = 0; n < 6; n++) {
       if (Math.random() < 0.25) break;
@@ -206,7 +230,7 @@ export class Server {
   lobbyMsg() {
     return {
       t: 'lobby', phase: this.phase, code: this.code, auto: this.auto, round: this.round, botLevel: this.botLevel, mode: this.mode, chaos: this.chaos,
-      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, acc: p.acc, forge: p.forge || null, bot: p.bot, money: p.money, up: p.up, moves: p.moves, wins: p.wins, kos: p.kos, power: power(p), vMap: p.vMap, vMode: p.vMode, host: this.isHost(p.id) })),
+      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, acc: p.acc, forges: p.forges, bot: p.bot, money: p.money, up: p.up, moves: p.moves, wins: p.wins, kos: p.kos, power: power(p), vMap: p.vMap, vMode: p.vMode, host: this.isHost(p.id) })),
     };
   }
   // ------------------------------------------------ loop

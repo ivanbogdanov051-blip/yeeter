@@ -77,8 +77,8 @@
         <p><kbd>LMB</kbd> hold to grab</p>
         <p><kbd>RMB</kbd> hold &amp; release to throw / push</p>
         <p><kbd>C</kbd> slide tackle while running</p>
-        <p>Shop moves: <kbd>G</kbd> hook · <kbd>X</kbd> uppercut · <kbd>Z</kbd> blink · <kbd>T</kbd> TNT</p>
-        <p><kbd>H</kbd> shield · <kbd>J</kbd> jetpack · <kbd>K</kbd> freeze · <kbd>L</kbd> leaf blower · <kbd>U</kbd> your forged attack</p>
+        <p>Your forged attacks: the keys you pick in the shop (<kbd>Q</kbd> <kbd>F</kbd> <kbd>G</kbd> to start with)</p>
+        <p><kbd>C</kbd> in the air: ground pound (if you bought it)</p>
         <p><kbd>V</kbd> first / third person · <kbd>Tab</kbd> menu</p></div>
       <div><h3>Climbing</h3>
         <p>Jump at a ledge and hold <kbd>LMB</kbd> to hang on</p>
@@ -136,6 +136,7 @@
   <div id="charge"><i></i></div>
   <div id="wallet"><b id="hudMoney">$0</b></div>
   <div id="hint"></div>
+  <div id="fbar"></div>
   <div id="ann"><b></b><small></small></div>
   <div id="big"></div>
   <div id="pops"></div>
@@ -155,18 +156,9 @@
     <button data-b="JUMP" class="tb jump">⤒</button>
     <button data-b="GRAB" class="tb grab">✊</button>
     <button data-b="ACT" class="tb act">💥</button>
-    <button data-b="DASH" class="tb sp" data-move="dash">💨</button>
-    <button data-b="KICK" class="tb sp" data-move="kick">🦶</button>
-    <button data-b="CLAP" class="tb sp" data-move="clap">👏</button>
-    <button data-b="HOOK" class="tb sp" data-move="hook">🪝</button>
-    <button data-b="UPPER" class="tb sp" data-move="upper">🥊</button>
-    <button data-b="BLINK" class="tb sp" data-move="blink">✨</button>
-    <button data-b="TNT" class="tb sp" data-move="pockettnt">🧨</button>
-    <button data-b="SHIELD" class="tb sp" data-move="shield">🫧</button>
-    <button data-b="JET" class="tb sp" data-move="jet">🎒</button>
-    <button data-b="FREEZE" class="tb sp" data-move="freeze">❄️</button>
-    <button data-b="BLOW" class="tb sp" data-move="blower">🍃</button>
-    <button data-b="FORGE" class="tb sp" data-move="forge">⭐</button>
+    <button data-b="FORGE" class="tb fs" data-slot="0">⭐</button>
+    <button data-b="F1" class="tb fs" data-slot="1">⭐</button>
+    <button data-b="F2" class="tb fs" data-slot="2">⭐</button>
     <button data-b="POUND" class="tb slide" title="Slide / ground pound">⤓</button>
   </div>
   <button id="tview" class="tb mini">👁</button>
