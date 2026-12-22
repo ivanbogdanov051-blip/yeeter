@@ -54,15 +54,35 @@ function slab(B, w, h, d, x, top, z, o) {
   return e;
 }
 // square grid of slabs covering [-R, R]², skipping the solid core |x|,|z| < core (and any cell skip() rejects);
-// cells where keep(x, z) is true are core tiles that never crumble
+// cells where keep(x, z) is true are core tiles that never crumble. o may be a function (x, z, odd) => material
 function slabGrid(B, R, cell, core, top, h, o, alt = o, skip = null, keep = null) {
   const n = Math.round(2 * R / cell);
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
-    const x = -R + cell * (i + 0.5), z = -R + cell * (j + 0.5);
+    const x = -R + cell * (i + 0.5), z = -R + cell * (j + 0.5), k = (i + j) % 2;
     if (Math.abs(x) < core && Math.abs(z) < core) continue;
     if (skip && skip(x, z)) continue;
-    slab(B, cell - 0.06, h, cell - 0.06, x, top + ((i + j) % 2) * 0.02, z, { ...((i + j) % 2 ? alt : o), core: !!(keep && keep(x, z)) });
+    slab(B, cell - 0.06, h, cell - 0.06, x, top + k * 0.02, z, { ...(typeof o === 'function' ? o(x, z, k) : k ? alt : o), core: !!(keep && keep(x, z)) });
   }
+}
+// where a bot should run to get away from (dx, dz): straight away first, then turning until there's floor there
+function safeFlee(sim, x, y, z, dx, dz, dist = 6) {
+  const d = Math.hypot(dx, dz) || 1;
+  for (const an of [0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1]) {
+    const c = Math.cos(an), s = Math.sin(an), ux = (dx * c - dz * s) / d, uz = (dz * c + dx * s) / d;
+    const gy = sim?.groundAt ? sim.groundAt(x + ux * dist, y + 2, z + uz * dist, 6) : 0;
+    if (gy != null && gy > y - 3) return [x + ux * dist, z + uz * dist];
+  }
+  return null;
+}
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+// a starry night sky (visual)
+function starField(B, n = 1500) {
+  const sg = new THREE.BufferGeometry(), pts = [];
+  for (let i = 0; i < n; i++) { const v = new THREE.Vector3().randomDirection().multiplyScalar(450); if (v.y < -40) v.y = -v.y; pts.push(v.x, v.y, v.z); }
+  sg.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+  const m = new THREE.PointsMaterial({ color: 0xffffff, size: 1.5, sizeAttenuation: false, fog: false });
+  const p = new THREE.Points(sg, m); B.root.add(p); B.geos.push(sg); B.mats['stars' + Math.random()] = m;
+  return p;
 }
 // a w×d rectangle of nx×nz slabs centred on (x0, z0); cells where core(x, z) is true never crumble and cannot be blown up
 function slabRect(B, x0, z0, w, d, nx, nz, top, h, o, alt = o, core = null) {
@@ -1531,6 +1551,585 @@ export const MAPS = {
             }
             if (w < 1.5) seen[i] = 0;
           }
+        },
+      };
+      return inst;
+    },
+  },
+
+  // ---------------------------------------------------------------- NEON DISCO
+  disco: {
+    name: 'Neon Disco', icon: '🪩', scale: 1.4, desc: 'A glowing dance floor in the night sky. When the music stops, every tile but one colour drops away, so get on the right one fast. Jump the lasers!',
+    theme: { skyTop: '#090418', skyBot: '#2a0b45', fog: '#1a0830', fogNear: 70, fogFar: 260, sun: '#ffd6ff', sunI: 1.7, hemiSky: '#c39bff', hemiGround: '#2a1240', hemiI: 1.15, sunDir: [0.3, 1, 0.2], ambient: 'dust', stars: true },
+    build(B) {
+      const S = B.s, N = 6, TS = 3.5, H = N * TS / 2, LR = 14 * S; // 6×6 light-up tiles spanning ±10.5; the lasers reach 14 out
+      const COLS = ['#ff3fa4', '#33e1ff', '#ffe14d', '#57ff7a'], CN = ['PINK', 'BLUE', 'YELLOW', 'GREEN'], CE = ['🩷', '💙', '💛', '💚'];
+      // tile colour = (a·i + b·j + rot) mod 4: neighbours always differ and every 2×2 block holds all four colours,
+      // so wherever you stand a safe tile is one step away
+      const PAT = [[1, 2], [2, 1], [3, 2], [2, 3]];
+      const colOf = (T, p) => (T.i * PAT[p >> 2][0] + T.j * PAT[p >> 2][1] + (p & 3)) % 4;
+      const walk = { color: '#2b2140', tex: 'checker', texScale: 0, rough: 0.45, metal: 0.2 }, walk2 = { color: '#3a2d57', tex: 'checker', texScale: 0, rough: 0.45, metal: 0.2 };
+      // the walkway round the floor crumbles; the stage on the north side never does
+      slabGrid(B, 14, 3.5, H, 0, 1, walk, walk2, (x, z) => z < -H && Math.abs(x) < 7);
+      B.box(14, 2, 7, 0, -1, -H - 3.5, { color: '#241a36', tex: 'planks', texScale: 0, rough: 0.6 });
+      // DJ booth and two speakers on the stage (breakable)
+      {
+        const d = B.box(4.4, 1.2, 1.3, 0, 0.6, -15.6, { color: '#1b1b2b', metal: 0.5, rough: 0.4 });
+        const f = B.box(4.0, 0.25, 0.05, 0, 0.9, -14.93, { color: '#ff3fa4', emissive: '#ff3fa4', ei: 1.6, noPhys: true });
+        const t1 = B.cyl(0.5, 0.5, 0.08, -0.9, 1.24, -15.6, { color: '#111', noPhys: true }), t2 = B.cyl(0.5, 0.5, 0.08, 0.9, 1.24, -15.6, { color: '#111', noPhys: true });
+        B.brkAdd(40, [d, f, t1, t2], { x: 0, y: 0.6, z: -15.6 * S, r: 2.5, vol: 6, he: [2.2 * S, 0.6, 0.65 * S], color: '#1b1b2b' });
+        for (const s of [-1, 1]) {
+          const b = B.box(1.7, 2.6, 1.5, s * 5.2, 1.3, -15.8, { color: '#15121f', rough: 0.7 });
+          const c1 = B.cyl(0.42, 0.42, 0.06, s * 5.2, 1.9, -15.03, { color: '#3a3550', metal: 0.4, noPhys: true, rx: PI / 2 });
+          const c2 = B.cyl(0.6, 0.6, 0.06, s * 5.2, 0.8, -15.03, { color: '#3a3550', metal: 0.4, noPhys: true, rx: PI / 2 });
+          B.brkAdd(45, [b, c1, c2], { x: s * 5.2 * S, y: 1.3, z: -15.8 * S, r: 1.8, vol: 6, he: [0.85 * S, 1.3, 0.75 * S], color: '#15121f' });
+        }
+      }
+      // the light-up tiles: kinematic, so they can drop away and come back
+      const tiles = [], mats = B.vis ? COLS.map(c => B.mat({ color: c, emissive: c, ei: 0.5, rough: 0.3, metal: 0.15 })) : null;
+      for (let i = 0; i < N; i++) for (let j = 0; j < N; j++) {
+        const x = -H + TS * (i + 0.5), z = -H + TS * (j + 0.5);
+        const m = B.box(TS - 0.1, 0.6, TS - 0.1, x, -0.3, z, { kin: true, ...(mats ? { material: mats[0] } : { color: COLS[0] }) });
+        tiles.push({ i, j, x: x * S, z: z * S, m, y: 0, c: 0 });
+      }
+      const paint = (p) => { for (const T of tiles) { T.c = colOf(T, p); if (T.m.mesh) T.m.mesh.material = mats[T.c]; } };
+      paint(0);
+      let ball = null, beamMat = null, stars = null, wasDrop = 0;
+      const beams = [], cones = [];
+      if (B.vis) {
+        // the stage: a glowing back wall, neon pillars, the mirror ball over the floor
+        B.box(14, 6, 0.4, 0, 3, -17.3, { color: '#1d0f33', emissive: '#5a1890', ei: 0.5, noPhys: true });
+        for (let k = 0; k < 5; k++) B.box(12.5 - k * 2.2, 0.12, 0.1, 0, 1.2 + k * 1.05, -17.08, { color: COLS[k % 4], emissive: COLS[k % 4], ei: 1.8, noPhys: true });
+        for (const s of [-1, 1]) B.cyl(0.25, 0.25, 6, s * 6.6, 3, -17.2, { color: '#33e1ff', emissive: '#33e1ff', ei: 1.6, noPhys: true });
+        B.cyl(0.04, 0.04, 12, 0, 21, 0, { color: '#888', noPhys: true, cast: false });
+        ball = B.sphere(1.7, 0, 15, 0, { ico: 2, flat: true, color: '#e8e8f4', metal: 1, rough: 0.12, noPhys: true }).mesh;
+        // two laser beams that sweep the floor (shown during a laser show)
+        beamMat = new THREE.MeshBasicMaterial({ color: '#ff2a3a', transparent: true, opacity: 0.9 }); B.mats.discoBeam = beamMat;
+        for (let k = 0; k < 2; k++) { const m = B.mesh(new THREE.BoxGeometry(2 * LR, 0.1, 0.1), { material: beamMat, noPhys: true, cast: false, recv: false }, 0, 0.5, 0); m.visible = false; beams.push(m); }
+        // soft spotlight cones from the ceiling
+        for (let k = 0; k < 4; k++) {
+          const cm = new THREE.MeshBasicMaterial({ color: COLS[k], transparent: true, opacity: 0.07, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
+          B.mats['discoCone' + k] = cm;
+          cones.push(B.mesh(new THREE.ConeGeometry(4.2, 15, 20, 1, true), { material: cm, noPhys: true, cast: false, recv: false }, 0, 7.5, 0));
+        }
+        // a glowing grid far below, neon pyramids on the horizon, stars
+        const gc = document.createElement('canvas'); gc.width = gc.height = 64; const g2 = gc.getContext('2d');
+        g2.fillStyle = '#0b0216'; g2.fillRect(0, 0, 64, 64); g2.fillStyle = '#ff3fd0'; g2.fillRect(0, 0, 64, 3); g2.fillRect(0, 0, 3, 64);
+        const gtx = new THREE.CanvasTexture(gc); gtx.wrapS = gtx.wrapT = THREE.RepeatWrapping; gtx.repeat.set(70, 70); gtx.colorSpace = THREE.SRGBColorSpace; B.tex.push(gtx);
+        const gm = new THREE.MeshBasicMaterial({ map: gtx }); B.mats.discoGrid = gm;
+        const gg = new THREE.PlaneGeometry(1000, 1000); gg.rotateX(-PI / 2);
+        B.mesh(gg, { material: gm, noPhys: true, cast: false, recv: false }, 0, -40, 0);
+        for (let i = 0; i < 9; i++) { const a = i / 9 * PI * 2 + 0.3, r = 330 / S; B.cyl(0, 30 + (i % 3) * 12, 40 + (i % 3) * 18, Math.sin(a) * r, -40 + (20 + (i % 3) * 9), Math.cos(a) * r, { seg: 4, color: '#16052a', emissive: COLS[i % 4], ei: 0.35, flat: true, noPhys: true, cast: false }); }
+        // the frame under the floor (so the tiles drop out of something)
+        B.box(21.2, 0.4, 21.2, 0, -1.1, 0, { color: '#120a1f', noPhys: true, cast: false, opacity: 0.6 });
+        stars = starField(B);
+      }
+      // ---- the show: the music stops (all but one colour drop away) or a laser show starts
+      let w = 0, safe = 0, pat = 0, dy = 0, lz = 0, lOn = 0, ev = 0, evT = 0, next = 13, warn = 3.2, lastEv = 2, lsp = 0.6;
+      const lcd = new Map();
+      const dropAt = (e) => e < 0 ? 0 : e < 0.6 ? -40 * (e / 0.6) ** 2 : e < 3 ? -40 : e < 4.2 ? -6 * (1 - (e - 3) / 1.2) : 0;
+      const placeTiles = (dt) => {
+        for (const T of tiles) {
+          const y = T.c === safe ? 0 : dy, b = T.m.body;
+          if (b) { if (dt && Math.abs(y - T.y) < 3) driveKinematic(b, T.x, y - 0.3, T.z, 0, 0, 0, 1, dt); else { b.position.set(T.x, y - 0.3, T.z); b.velocity.set(0, 0, 0); } }
+          if (T.m.mesh) T.m.mesh.position.y = y - 0.3;
+          T.y = y;
+        }
+      };
+      const tileAt = (x, z) => {
+        if (Math.abs(x) >= H * S || Math.abs(z) >= H * S) return null;
+        const i = clamp(Math.floor((x / S + H) / TS), 0, N - 1), j = clamp(Math.floor((z / S + H) / TS), 0, N - 1);
+        return tiles[i * N + j];
+      };
+      const inst = {
+        spawns: ring(8, 5.5, 0.1, 0.4),
+        hills: [[0, 0, 0, 2.4], [0, 0, -14, 2.4], [12.25, 0, 12.25, 2.0], [-12.25, 0, 5.25, 2.0]],
+        cps: [[0, 0, -14, 2.6], [12.25, 0, 0, 2.6], [0, 0, 12.25, 2.6], [-12.25, 0, 0, 2.6]],
+        objects: [['crate', 12.25, 0.6, 8.75], ['crate', -12.25, 0.6, -8.75], ['tnt', 3, 0.6, -13], ['tnt', -12.25, 0.6, 12.25], ['beach', 0, 0.8, 5], ['banana', 4, 0.3, -4], ['duck', -5, 0.6, 3], ['bowling', 8.75, 0.6, 12.25], ['anvil', -4.5, 0.6, -12.5]],
+        center: [0, 0], bound: 70, cause: 'fall', killY: () => -12,
+        danger(x, y, z, sim) {
+          if (ev === 1) {
+            const T = tileAt(x, z);
+            if (T) {
+              // on the floor: get to (or stay on) a tile of the called colour
+              if (T.c === safe) return [T.x, T.z];
+              let best = null, bd = 1e9;
+              for (const U of tiles) if (U.c === safe) { const d = Math.hypot(U.x - x, U.z - z); if (d < bd) { bd = d; best = U; } }
+              return best ? [best.x, best.z] : null;
+            }
+            // off the floor: don't wander onto it now
+            if (Math.abs(x) < H * S + 3 && Math.abs(z) < H * S + 3) return [x + Math.sign(x || 1) * 2 * (Math.abs(x) > Math.abs(z) ? 1 : 0), z + Math.sign(z || 1) * 2 * (Math.abs(z) >= Math.abs(x) ? 1 : 0)];
+          }
+          if (ev === 2 && lOn > 0.9 && Math.hypot(x, z) < LR) for (let k = 0; k < 2; k++) {
+            // a beam about to sweep over me: jump it
+            const th = lz + k * PI / 2, c = Math.cos(th), s = Math.sin(th), perp = -s * x + c * z, dp = -(c * x + s * z) * lsp;
+            if (perp * dp < 0 && Math.abs(perp) / (Math.abs(dp) + 0.01) < 0.22) return { jump: true };
+          }
+          return null;
+        },
+        update(dt, t, sim) {
+          if (!ev && t > next) {
+            ev = lastEv === 1 && sim.rng() < 0.75 ? 2 : 1; lastEv = ev; evT = t;
+            if (ev === 1) {
+              pat = Math.floor(sim.rng() * 16); paint(pat); safe = Math.floor(sim.rng() * 4);
+              warn = Math.max(2.2, 3.2 - t / 120); // less warning later in the round
+              sim.announce(`${CE[safe]} THE MUSIC STOPPED!`, `Quick, get on a ${CN[safe]} tile!`);
+            } else { lsp = 0.55 + Math.min(0.3, t / 400); sim.announce('🔴 LASER SHOW!', 'Jump over the beams!'); }
+          }
+          if (ev === 1) {
+            const e = t - evT; w = e < warn ? Math.max(0.01, e / warn) : 0; dy = dropAt(e - warn);
+            if (e - warn > 4.2) { ev = 0; w = 0; dy = 0; next = t + 6 + sim.rng() * 4; }
+          } else if (ev === 2) {
+            const e = t - evT; lOn = e < 1.2 ? Math.max(0.01, e / 1.2 * 0.99) : e < 11 ? 1 : Math.max(0, 1 - (e - 11) / 0.6);
+            lz += dt * lsp * (e < 1.2 ? 0.3 : 1);
+            if (lOn >= 1) for (const a of sim.actors) {
+              if (a.state !== 'stand' || a.heldBy || !a.grounded || (lcd.get(a) || 0) > t) continue;
+              const p = a.ctrl.position, r = Math.hypot(p.x, p.z); if (r > LR || p.y > 3) continue;
+              for (let k = 0; k < 2; k++) {
+                const th = lz + k * PI / 2, c = Math.cos(th), s = Math.sin(th);
+                if (Math.abs(-s * p.x + c * p.z) > 0.5) continue;
+                // pushed the way the beam is sweeping
+                const along = c * p.x + s * p.z, vx = -s * along, vz = c * along, sp = Math.hypot(vx, vz) || 1;
+                lcd.set(a, t + 1); sim.knock(a, vx / sp * 10, 6, vz / sp * 10, null, 1.2, true); sim.fx('pop', p.x, 0.5, p.z);
+                break;
+              }
+            }
+            if (e > 11.6) { ev = 0; lOn = 0; next = t + 6 + sim.rng() * 4; }
+          }
+          placeTiles(dt);
+        },
+        state: () => [w, safe, pat, dy, lz, lOn],
+        apply(s) {
+          w = s[0]; safe = Math.round(s[1]); const p = Math.round(s[2]); if (p !== pat) { pat = p; paint(p); }
+          dy = s[3]; lz = s[4]; lOn = s[5]; placeTiles(0);
+        },
+        frame(dt, t, view) {
+          // tiles pulse to the beat; when the music stops the safe colour glows and the rest blink
+          const beat = t * PI * 4;
+          for (let c = 0; c < 4; c++) {
+            const m = mats[c];
+            if (w > 0) m.emissiveIntensity = c === safe ? 1.6 + 0.4 * Math.sin(t * 12) : ((t * 6) | 0) % 2 ? 0.04 : 0.55;
+            else if (dy < 0) m.emissiveIntensity = c === safe ? 1.6 : 0.04;
+            else m.emissiveIntensity = 0.3 + 0.55 * Math.max(0, Math.sin(beat + c * PI / 2));
+          }
+          if (dy < -0.5 && !wasDrop) { wasDrop = 1; view.app?.sfx?.play('rumble', [0, 0, 0], 1); view.shake = Math.max(view.shake || 0, 0.25); }
+          else if (dy === 0) wasDrop = 0;
+          if (ball) ball.rotation.y = t * 0.6;
+          for (let k = 0; k < 2; k++) { const m = beams[k]; m.visible = lOn > 0; if (m.visible) m.rotation.y = -(lz + k * PI / 2); }
+          if (beamMat) beamMat.opacity = lOn >= 0.99 ? 0.95 : 0.15 + 0.2 * Math.abs(Math.sin(t * 25));
+          for (let k = 0; k < 4; k++) {
+            const m = cones[k]; m.position.x = Math.sin(t * 0.45 + k * 1.6) * 7 * S; m.position.z = Math.cos(t * 0.38 + k * 2.1) * 7 * S;
+            m.material.color.set(w > 0 || dy < 0 ? COLS[safe] : COLS[k]);
+          }
+          // glints from the mirror ball dancing over the floor
+          if (Math.random() < dt * 25) { const a = Math.random() * PI * 2, r = Math.random() * H * S; view.fx.star(Math.sin(a) * r, 0.2, Math.cos(a) * r); }
+          if (lOn >= 0.99 && Math.random() < 0.5) for (let k = 0; k < 2; k++) { const th = lz + k * PI / 2, r = (Math.random() * 2 - 1) * LR; view.fx.sparks(Math.cos(th) * r, 0.5, Math.sin(th) * r, 1, '#ff5060', 1.5, 0.25, 0.12, 0); }
+          if (stars) stars.rotation.y = t * 0.004;
+          view.fx.ambientDust(t);
+        },
+      };
+      return inst;
+    },
+  },
+
+  // ---------------------------------------------------------------- TWISTER FARM
+  farm: {
+    name: 'Twister Farm', icon: '🌪️', scale: 1.4, desc: 'A farm on a hill above a flooded river. A tornado roams the fields, sucking up anyone it catches and flinging them away. Shelter in the barn and duck the windmill!',
+    theme: { skyTop: '#62809c', skyBot: '#ddd5b8', fog: '#b9b49c', fogNear: 55, fogFar: 210, sun: '#fff0cc', sunI: 2.2, hemiSky: '#e4e8d8', hemiGround: '#4a3f2a', hemiI: 1.0, sunDir: [-0.4, 1, 0.3], ambient: 'dust' },
+    build(B) {
+      const S = B.s;
+      const grass = { color: '#7cab4a', tex: 'grass', texScale: 0, rough: 1 }, grass2 = { color: '#70a043', tex: 'grass', texScale: 0, rough: 1 };
+      const field = { color: '#8a6a3f', tex: 'sand', texScale: 0, rough: 1 }, field2 = { color: '#7f6138', tex: 'sand', texScale: 0, rough: 1 };
+      const red = { color: '#b8322a', tex: 'planks', texScale: 0, rough: 0.8 }, roof = { color: '#5a4a44', tex: 'planks', texScale: 0, rough: 0.8 };
+      const hay = { color: '#e3c15a', tex: 'grass', texScale: 0, rough: 1 }, corn = { color: '#9dbb4a', tex: 'grass', texScale: 0, rough: 1 };
+      // the farmyard: a solid middle; grass and ploughed-field tiles round it crumble (not under the barn, the silo or the windmill)
+      B.box(12, 2, 12, 0, -1, 0, { color: '#a5855a', tex: 'sand', texScale: 0, rough: 1 });
+      const FIELD = (x, z) => x < -6 && Math.abs(z) < 9;
+      slabGrid(B, 15, 3, 6, 0, 1, (x, z, k) => FIELD(x, z) ? (k ? field2 : field) : (k ? grass2 : grass), null, null,
+        (x, z) => (Math.abs(x) < 6 && z < -6) || (Math.abs(x - 12) < 3 && Math.abs(z - 12) < 3) || (Math.abs(x + 12) < 3 && Math.abs(z + 12) < 3));
+      // rows of corn on the field (cover that breaks)
+      for (const x of [-13.5, -10.5]) for (const z of [-7.5, -1.5, 4.5]) for (const o of [-0.75, 0.75]) B.box(2.5, 1.7, 0.5, x, 0.85, z + o, { ...corn, brk: 10 });
+      // the red barn, open at the front: its walls keep the tornado off you while the back wall stands
+      B.box(8, 3.2, 0.4, 0, 1.6, -14.5, { ...red, brk: 70 }); const backE = B.brk[B.brk.length - 1];
+      for (const s of [-1, 1]) {
+        B.box(0.4, 3.2, 5.6, s * 3.8, 1.6, -11.5, { ...red, brk: 60 });
+        B.box(2.2, 3.2, 0.4, s * 2.9, 1.6, -8.5, { ...red, brk: 45 });
+      }
+      { const th = Math.atan2(1.4, 3.4), len = Math.hypot(3.4, 1.4);
+        B.box(8.8, 0.25, len, 0, 3.95, -13.2, { ...roof, rx: -th, brk: 50 });
+        B.box(8.8, 0.25, len, 0, 3.95, -9.8, { ...roof, rx: th, brk: 50 }); }
+      for (const [x, z] of [[-2.5, -13.4], [2.5, -13.4], [-2.6, -10.5]]) B.cyl(0.7, 0.7, 1.2, x, 0.6, z, { ...hay, brk: 15 });
+      // hay bales round the yard
+      for (const [x, z] of [[5, 7.5], [7, 9], [-3.5, 9.5], [9, -3], [-8, 10.5], [4.5, -7.5]]) B.cyl(0.7, 0.7, 1.2, x, 0.6, z, { ...hay, brk: 15 });
+      // the silo and the windmill tower (solid)
+      B.cyl(1.8, 1.8, 9, -12, 4.5, -12, { color: '#c9ccd1', metal: 0.5, rough: 0.4 });
+      B.cyl(1.2, 1.7, 8, 12.5, 4, 11, { color: '#d9d2c3', tex: 'rock', texScale: 0 });
+      // a tractor (breaks as one piece)
+      {
+        const b = B.box(2.2, 1.0, 1.2, 8, 0.9, 1, { color: '#2e8b3a', rough: 0.5 }), c = B.box(1.0, 1.0, 1.1, 7.4, 1.9, 1, { color: '#2e8b3a', rough: 0.5 });
+        const wh = [[7.3, 1.6], [7.3, 0.4], [8.8, 1.6], [8.8, 0.4]].map(([x, z], i) => B.cyl(i < 2 ? 0.75 : 0.5, i < 2 ? 0.75 : 0.5, 0.35, x, i < 2 ? 0.75 : 0.5, z, { color: '#1d1d1d', noPhys: true, rx: PI / 2, seg: 12 }));
+        B.brkAdd(45, [b, c, ...wh], { x: 8 * S, y: 1.2, z: 1 * S, r: 1.8, vol: 3, he: [1.1 * S, 1.2, 0.6 * S], color: '#2e8b3a' });
+      }
+      const wfn = water(B, -5, '#5a7f6a', 0.25);
+      // the windmill's sails turn in the plane x = HX; the lowest tip sweeps chest height
+      const HX = 12.5 * S - 2.6, HY = 7.2, HZ = 11 * S, ML = 6;
+      let blades = null, funnel = null;
+      const rings = [];
+      if (B.vis) {
+        B.cyl(0.1, 1.5, 2, 12.5, 9, 11, { color: '#7a3b2a', noPhys: true, seg: 12 });
+        B.sphere(1.8 * S, -12, 9, -12, { color: '#b9bcc2', metal: 0.5, rough: 0.4, noPhys: true, scale: [1, 0.55, 1] });
+        blades = new THREE.Group(); blades.position.set(HX, HY, HZ); B.root.add(blades);
+        B.mesh(new THREE.CylinderGeometry(0.4, 0.4, 0.8, 12), { color: '#5b3d22', noPhys: true, rz: PI / 2, parent: blades }, 0.2, 0, 0);
+        for (let k = 0; k < 4; k++) {
+          const arm = new THREE.Group(); arm.rotation.x = k * PI / 2; blades.add(arm);
+          B.mesh(new THREE.BoxGeometry(0.15, ML, 0.25), { color: '#5b3d22', noPhys: true, parent: arm }, 0, ML / 2, 0);
+          B.mesh(new THREE.BoxGeometry(0.08, ML - 1.2, 1.3), { color: '#efe6d2', noPhys: true, parent: arm }, -0.05, ML / 2 + 0.4, 0.7);
+        }
+        // the twister: a stack of open, spinning rings, widest at the top
+        funnel = new THREE.Group(); funnel.visible = false; B.root.add(funnel);
+        const fm = [0, 1].map(k => { const m = new THREE.MeshLambertMaterial({ color: k ? '#8c8370' : '#a39a86', transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthWrite: false }); B.mats['funnel' + k] = m; return m; });
+        for (let k = 0; k < 8; k++) { const rb = 0.7 + k * 0.75; rings.push(B.mesh(new THREE.CylinderGeometry(rb + 0.75, rb, 3.1, 18, 1, true), { material: fm[k % 2], noPhys: true, cast: false, recv: false, parent: funnel }, 0, k * 3 + 1.5, 0)); }
+        B.mesh(new THREE.SphereGeometry(9, 16, 10), { color: '#6f6a60', noPhys: true, cast: false, recv: false, parent: funnel, scale: [1, 0.3, 1] }, 0, 25, 0);
+        // the hill the farm stands on, fields and trees on the far banks, a farmhouse
+        B.box(32, 30, 32, 0, -16, 0, { color: '#6b5a44', tex: 'rock', noPhys: true, cast: false, rep: [6, 6] });
+        for (const s of [-1, 1]) B.box(420 / S, 6, 130 / S, 0, -6.5, s * 118 / S, { color: s > 0 ? '#86a84f' : '#9aa75a', tex: 'grass', noPhys: true, cast: false, rep: [40, 12] });
+        for (let i = 0; i < 50; i++) {
+          const side = i % 2 ? 1 : -1, x = ((i * 41) % 200 - 100) / S, z = side * (62 + ((i * 29) % 45)) / S, h = 5 + (i % 4) * 1.5;
+          B.cyl(0.25, 0.35, h, x, -3.5 + h / 2, z, { color: '#5a3d24', noPhys: true, cast: false, seg: 6 });
+          B.sphere(2.4 + (i % 3) * 0.6, x, -3.5 + h + 1, z, { ico: 1, flat: true, color: ['#4f7d32', '#5f8f3a', '#6c9a42'][i % 3], noPhys: true, cast: false });
+        }
+        B.box(10, 6, 8, -30 / S, -0.5, 66 / S, { color: '#e9e1cf', noPhys: true, cast: false });
+        B.box(11, 0.5, 9, -30 / S, 3.2, 66 / S, { color: '#7a3b2a', noPhys: true, cast: false });
+      }
+      // ---- the tornado: wanders the farm, pulls you in, spins you up and throws you out
+      const RI = 10, RC = 2.4, LIM = 13 * S;
+      let tOn = 0, tStr = 0, tx = 0, tz = 0, tgx = 0, tgz = 0, nextT = 16, endT = 0, reT = 0, mill = 0;
+      const tw = new Map(), tcd = new Map(), mcd = new Map();
+      const barnIn = (x, y, z) => !backE.dead && Math.abs(x) < 3.5 * S && z > -14.2 * S && z < -8.8 * S && y < 4;
+      const inst = {
+        spawns: ring(8, 4.2, 0.1, 0.4),
+        hills: [[0, 0, 0, 2.4], [0, 0, -11.5, 2.2], [-12, 0, 3, 2.2], [10, 0, -7.5, 2.2]],
+        cps: [[0, 0, -10.5, 2.5], [13, 0, 0, 2.5], [0, 0, 13, 2.5], [-12, 0, 0, 2.5]],
+        objects: [['crate', 2, 0.6, -12.5], ['crate', -4, 0.6, 4], ['tnt', 9, 0.6, 4.5], ['tnt', -12, 0.6, 6], ['duck', 3, 0.6, 3], ['duck', -9, 0.6, -4], ['beach', 6, 0.8, -4], ['banana', -2, 0.3, -3], ['bowling', 12, 0.6, -10], ['anvil', -3, 0.6, 12]],
+        center: [0, 0], bound: 70, cause: 'water', killY: () => -4.5,
+        danger(x, y, z, sim) {
+          if (Math.abs(x - HX) < 2.2 && Math.abs(z - HZ) < ML + 1 && y < 4) return [HX - 5, z];
+          if (!tOn || tStr < 0.15) return null;
+          const dx = x - tx, dz = z - tz, d = Math.hypot(dx, dz);
+          if (d > 13) return null;
+          if (barnIn(x, y, z)) return [x * 0.5, -12 * S]; // stay in, away from the door
+          // run for the barn if I'm in front of it and the twister isn't there
+          const bz = -11.5 * S, db = Math.hypot(x, z - bz);
+          if (!backE.dead && z > -8 * S && db < 16 && Math.hypot(tx, tz - bz) > 9 && db < d + 6) return [0, -10.5 * S];
+          return safeFlee(sim, x, y, z, dx, dz, 7);
+        },
+        update(dt, t, sim) {
+          // the windmill (faster in a storm)
+          const om = tStr > 0.3 ? 2.2 : 0.9; mill += dt * om;
+          for (const a of sim.actors) {
+            if ((a.state !== 'stand' && a.state !== 'rag') || a.heldBy || (mcd.get(a) || 0) > t) continue;
+            const p = sim.chestPos(a); if (Math.abs(p.x - HX) > 0.9) continue;
+            const ry = p.y - HY, rz = p.z - HZ;
+            for (let k = 0; k < 4; k++) {
+              const al = mill + k * PI / 2, by = Math.cos(al), bz = Math.sin(al), s = ry * by + rz * bz;
+              if (s < 0.6 || s > ML + 0.3 || Math.abs(-ry * bz + rz * by) > 0.75) continue;
+              // swatted the way the sail is moving, and away from the tower
+              mcd.set(a, t + 1); sim.knock(a, -7, Math.max(5, -bz * 12 + 4), by * 12, null, 1.5, true);
+              break;
+            }
+          }
+          if (!tOn && t > nextT) {
+            tOn = 1; tStr = 0; endT = t + 17 + sim.rng() * 5; reT = 0;
+            const an = sim.rng() * PI * 2; tx = tgx = Math.sin(an) * LIM; tz = tgz = Math.cos(an) * LIM;
+            sim.announce('🌪️ TORNADO!', 'Run, or hide in the barn!');
+          }
+          if (!tOn) return;
+          tStr = clamp(tStr + (t < endT ? dt / 2 : -dt / 2.5), 0, 1);
+          if (t > endT && tStr <= 0) { tOn = 0; nextT = t + 11 + sim.rng() * 7; tw.clear(); return; }
+          // it heads for someone out in the open (or just somewhere), and changes its mind every few seconds
+          if (t > reT) {
+            reT = t + 4.5 + sim.rng() * 3;
+            const pick = sim.actors.filter(a => a.state === 'stand' && !barnIn(a.ctrl.position.x, a.ctrl.position.y, a.ctrl.position.z));
+            if (pick.length && sim.rng() < 0.7) { const a = pick[Math.floor(sim.rng() * pick.length)]; tgx = a.ctrl.position.x; tgz = a.ctrl.position.z; }
+            else { const an = sim.rng() * PI * 2, r = sim.rng() * 11 * S; tgx = Math.sin(an) * r; tgz = Math.cos(an) * r; }
+            tgx = clamp(tgx, -LIM, LIM); tgz = clamp(tgz, -LIM, LIM);
+          }
+          const ex = tgx - tx, ez = tgz - tz, ed = Math.hypot(ex, ez);
+          if (ed > 0.3) { const st = Math.min(3.4 * dt, ed); tx += ex / ed * st; tz += ez / ed * st; }
+          if (tStr < 0.3) return;
+          const k0 = tStr;
+          for (const a of sim.actors) {
+            if ((a.state !== 'stand' && a.state !== 'rag') || a.heldBy || tw.has(a)) continue;
+            const p = sim.chestPos(a), qx = tx - p.x, qz = tz - p.z, d = Math.hypot(qx, qz) || 0.01;
+            if (d > RI || p.y > 14 || barnIn(p.x, p.y, p.z)) continue;
+            const ux = qx / d, uz = qz / d, k = (1 - d / RI) * k0;
+            if (a.state === 'stand') {
+              // pulled in and round; you can still run out of it
+              a.blowX += (ux * 8 - uz * 4.5) * k; a.blowZ += (uz * 8 + ux * 4.5) * k;
+              if (d < RC && (tcd.get(a) || 0) < t) {
+                tcd.set(a, t + 3.5); sim.knock(a, -uz * 4, 7, ux * 4, null, 2.4, true);
+                if (a.state === 'rag') tw.set(a, { t0: t, an: Math.atan2(p.z - tz, p.x - tx) });
+              }
+            } else for (const q of a.parts) { q.velocity.x += ux * 9 * k * dt; q.velocity.z += uz * 9 * k * dt; }
+          }
+          // caught: carried round and up the funnel, then thrown out
+          for (const [a, T] of tw) {
+            if (a.state !== 'rag' || a.heldBy) { tw.delete(a); continue; }
+            const e = t - T.t0, p = a.parts[1].position;
+            if (e < 1.5) {
+              T.an += dt * 4.5;
+              const r = 1.3 + e * 0.9, gx = tx + Math.cos(T.an) * r, gz = tz + Math.sin(T.an) * r, gy = 1.6 + e * 4.5;
+              const vx = (gx - p.x) * 6, vy = (gy - p.y) * 6, vz = (gz - p.z) * 6;
+              for (const q of a.parts) { q.velocity.set(vx, vy, vz); q.wakeUp(); }
+              a.parts[1].angularVelocity.set(0, 7, 0);
+              a.stun = Math.max(a.stun, 1);
+            } else {
+              tw.delete(a); const ox = Math.cos(T.an), oz = Math.sin(T.an);
+              sim.knock(a, ox * 12 - oz * 7, 6, oz * 12 + ox * 7, null, 1.8, true);
+            }
+          }
+          // loose things get sucked up too
+          for (const ob of sim.objs) {
+            if (!ob || ob.heldBy) continue;
+            const b = ob.body, qx = tx - b.position.x, qz = tz - b.position.z, d = Math.hypot(qx, qz) || 0.01;
+            if (d > RI || b.position.y > 14) continue;
+            const k = (1 - d / RI) * k0, ux = qx / d, uz = qz / d, m = 3 / Math.sqrt(OBJ[ob.type]?.mass || 1);
+            b.velocity.x += (ux * 10 - uz * 9) * k * m * dt; b.velocity.z += (uz * 10 + ux * 9) * k * m * dt;
+            if (d < 3.5 && b.position.y < 9) b.velocity.y += 34 * k * dt;
+            b.wakeUp();
+          }
+          // and it shreds what it runs over: corn and hay go at once, walls take a while
+          if ((sim.tick & 3) === 0) for (const e of sim.brk) {
+            if (e.dead || e.floor || e.comp || e.y > 6) continue;
+            if (Math.hypot(e.x - tx, e.z - tz) - Math.max(e.he[0], e.he[2]) < RC) { if (e.hp0 <= 20) sim.breakPiece(e); else sim.damagePiece(e, 90 * k0 * dt, null); }
+          }
+        },
+        state: () => [tx, tz, tStr, mill],
+        apply(s) { tx = s[0]; tz = s[1]; tStr = s[2]; mill = s[3]; },
+        frame(dt, t, view) {
+          wfn(t);
+          if (blades) blades.rotation.x = mill;
+          if (funnel) {
+            funnel.visible = tStr > 0.02;
+            if (funnel.visible) {
+              const sc = 0.3 + 0.7 * tStr; funnel.position.set(tx, 0, tz); funnel.scale.set(sc, 0.4 + 0.6 * tStr, sc);
+              rings.forEach((m, k) => { m.rotation.y = t * (7 - k * 0.6); m.position.x = Math.sin(t * 1.3 + k * 0.7) * k * 0.3; m.position.z = Math.cos(t * 1.1 + k * 0.6) * k * 0.3; });
+              if (Math.random() < 0.7) view.fx.dust(tx + (Math.random() - 0.5) * 5, 0.2, tz + (Math.random() - 0.5) * 5, 3, 1.6);
+              if (Math.random() < 0.2 * tStr) view.fx.chunks(tx, 2 + Math.random() * 5, tz, 2, ['#8a6a3f', '#7cab4a', '#e3c15a'], 6, 0.2, 1.2);
+            }
+          }
+          view.fx.ambientDust(t);
+        },
+      };
+      return inst;
+    },
+  },
+
+  // ---------------------------------------------------------------- HAUNTED GRAVEYARD
+  grave: {
+    name: 'Haunted Graveyard', icon: '👻', scale: 1.4, desc: 'A spooky graveyard on a cliff above a misty swamp. Ghosts drift through the tombstones and shove anyone they touch, and at midnight hands burst out of the ground.',
+    theme: { skyTop: '#0a0d24', skyBot: '#3b2d5c', fog: '#2b2444', fogNear: 45, fogFar: 185, sun: '#c8d2ff', sunI: 1.7, hemiSky: '#9092da', hemiGround: '#2a2238', hemiI: 1.2, sunDir: [-0.5, 0.9, -0.4], ambient: 'dust', stars: true },
+    build(B) {
+      const S = B.s;
+      const sod = { color: '#4d6b44', tex: 'grass', texScale: 0, rough: 1 }, sod2 = { color: '#435f3c', tex: 'grass', texScale: 0, rough: 1 };
+      const pave = { color: '#76727f', tex: 'rock', texScale: 0, rough: 0.95 };
+      const stone = { color: '#9a97a4', tex: 'rock', texScale: 0, rough: 0.95 }, stone2 = { color: '#7f7c8a', tex: 'rock', texScale: 0, rough: 0.95 };
+      const plank = { color: '#6b5440', tex: 'planks', texScale: 0, hp: 25 };
+      // the paved middle; turf round it crumbles (not in front of the mausoleum)
+      B.box(12, 2, 12, 0, -1, 0, pave);
+      slabGrid(B, 15, 3, 6, 0, 1, sod, sod2, null, (x, z) => Math.abs(x) < 6 && z < -9);
+      // the mausoleum (solid; climb onto its roof) with columns that break
+      B.box(6, 3, 4, 0, 1.5, -12.5, stone);
+      B.box(7, 0.4, 5, 0, 3.2, -12.5, stone2);
+      for (const s of [-1, 1]) B.cyl(0.28, 0.32, 3, s * 2.4, 1.5, -10.2, { ...stone, brk: 30 });
+      // the old well in the middle
+      {
+        const b = B.cyl(1.1, 1.2, 0.9, 0, 0.45, 0, stone2);
+        const parts = [b, B.cyl(0.85, 0.85, 0.05, 0, 0.92, 0, { color: '#0d0a12', noPhys: true })];
+        for (const s of [-1, 1]) parts.push(B.box(0.15, 1.5, 0.15, s * 0.9, 1.6, 0, { color: '#4a3826', noPhys: true }));
+        parts.push(B.box(2.3, 0.15, 1.2, 0, 2.4, 0, { color: '#3c2c22', noPhys: true }));
+        B.brkAdd(50, parts, { x: 0, y: 0.45, z: 0, r: 2, vol: 3, he: [1.2 * S, 0.45, 1.2 * S], color: '#7f7c8a' });
+      }
+      // tombstones in four plots: headstones, crosses and obelisks (they all break)
+      const GRAVES = [];
+      for (const x of [8.5, 12]) for (const z of [-4, 0, 4]) GRAVES.push([x, z]);
+      for (const x of [-8.5, -12]) for (const z of [-5, 5]) GRAVES.push([x, z]);
+      for (const x of [-5, -1.5, 2, 5.5]) for (const z of [9, 12.5]) GRAVES.push([x, z]);
+      for (const x of [-9, 9]) for (const z of [-9.5, -13]) GRAVES.push([x, z]);
+      GRAVES.forEach(([x, z], i) => {
+        const ry = ((i * 37) % 7 - 3) * 0.04, col = i % 2 ? stone : stone2;
+        if (i % 3 === 0) B.box(1.0, 1.25, 0.28, x, 0.625, z, { ...col, ry, brk: 18 });
+        else if (i % 3 === 1) {
+          const a = B.box(0.25, 1.5, 0.25, x, 0.75, z, { ...col, ry }), b = B.box(0.9, 0.25, 0.25, x, 1.05, z, { ...col, ry, noPhys: true });
+          B.brkAdd(14, [a, b], { x: x * S, y: 0.75, z: z * S, r: 0.9, vol: 0.2, he: [0.45 * S, 0.75, 0.13 * S], color: col.color });
+        } else {
+          const a = B.box(0.5, 1.8, 0.5, x, 0.9, z, { ...col, ry }), b = B.cyl(0, 0.36, 0.5, x, 2.05, z, { ...col, seg: 4, noPhys: true, ry: PI / 4 });
+          B.brkAdd(22, [a, b], { x: x * S, y: 0.9, z: z * S, r: 1.1, vol: 0.5, he: [0.25 * S, 0.9, 0.25 * S], color: col.color });
+        }
+      });
+      // dead trees in the corners
+      for (const [x, z] of [[13, -12.5], [-13, -12.5], [13, 12.5], [-13, 12]]) {
+        const tr = B.cyl(0.3, 0.5, 4.2, x, 2.1, z, { color: '#3b2f2a' });
+        const br = [B.box(0.18, 2.2, 0.18, x + 0.5, 3.6, z, { color: '#3b2f2a', noPhys: true, rz: -0.7 }), B.box(0.16, 1.8, 0.16, x - 0.45, 3.2, z + 0.1, { color: '#3b2f2a', noPhys: true, rz: 0.8 }), B.box(0.14, 1.4, 0.14, x, 4.4, z - 0.3, { color: '#3b2f2a', noPhys: true, rx: 0.6 })];
+        B.brkAdd(35, [tr, ...br], { x: x * S, y: 2.1, z: z * S, r: 2.2, vol: 1.2, he: [0.5 * S, 2.1, 0.5 * S], color: '#3b2f2a' });
+      }
+      // west: a plank bridge to the ruined chapel and its bell tower
+      for (let i = 0; i < 5; i++) slab(B, 1.25, 0.3, 4.2, -15.65 - i * 1.3, 0, 0, i % 2 ? { ...plank, color: '#5d4836' } : plank);
+      slabRect(B, -26, 0, 9, 9, 3, 3, 0, 1, stone, stone2, (x, z) => Math.abs(x + 26) < 1.7 && Math.abs(z) < 1.7);
+      B.box(0.5, 3, 7, -30, 1.5, 0, { ...stone2, brk: 55 });
+      for (const s of [-1, 1]) B.box(4.5, 1.8, 0.5, -27.5, 0.9, s * 3.6, { ...stone2, brk: 40 });
+      {
+        const tw = B.box(1.6, 4.5, 1.6, -27.5, 2.25, 2.4, stone2);
+        const parts = [tw, B.box(1.9, 0.3, 1.9, -27.5, 4.65, 2.4, { color: '#4a4552', noPhys: true }), B.cyl(0.35, 0.5, 0.6, -27.5, 5.2, 2.4, { color: '#c9a54a', metal: 0.8, rough: 0.3, noPhys: true })];
+        B.brkAdd(60, parts, { x: -27.5 * S, y: 2.25, z: 2.4 * S, r: 2.6, vol: 6, he: [0.8 * S, 2.25, 0.8 * S], color: '#7f7c8a' });
+      }
+      const wfn = water(B, -5, '#2f4a3b', 0.15, 420, 0.9);
+      // the ghosts' paths: x = cx + ax·sin(wx·T + px), z = az·sin(wz·T + pz). The last one haunts the bridge and the chapel
+      const GH = [
+        { ax: 11, az: 9, wx: 0.23, wz: 0.17, px: 0, pz: 1.3, cx: 0 },
+        { ax: 12, az: 6, wx: 0.14, wz: 0.29, px: 2.1, pz: 0.2, cx: 0 },
+        { ax: 6, az: 12, wx: 0.27, wz: 0.13, px: 4.0, pz: 2.4, cx: 0 },
+        { ax: 13, az: 3.5, wx: 0.16, wz: 0.41, px: 1.0, pz: 0.7, cx: -13 },
+      ];
+      const gpos = (g, T) => [(g.cx + Math.sin(T * g.wx + g.px) * g.ax) * S, Math.sin(T * g.wz + g.pz) * g.az * S];
+      const ghosts = [], hands = [];
+      let stars = null, base = null, tolled = 0;
+      const NH = 4, hx = [0, 0, 0, 0], hz = [0, 0, 0, 0], hk = [2, 2, 2, 2], hhit = [0, 0, 0, 0], seen = [0, 0, 0, 0];
+      if (B.vis) {
+        // the cliffs, the swamp's far banks with dead trees, a big moon, stars
+        B.box(32, 30, 32, 0, -16, 0, { color: '#3e3a44', tex: 'rock', noPhys: true, cast: false, rep: [6, 6] });
+        B.box(9, 30, 9, -26, -16, 0, { color: '#3e3a44', tex: 'rock', noPhys: true, cast: false, rep: [3, 6] });
+        for (const s of [-1, 1]) B.box(420 / S, 6, 130 / S, 0, -6.5, s * 118 / S, { color: '#2c3a2a', tex: 'noise', noPhys: true, cast: false, rep: [40, 12] });
+        for (let i = 0; i < 40; i++) {
+          const side = i % 2 ? 1 : -1, x = ((i * 43) % 200 - 100) / S, z = side * (60 + ((i * 31) % 45)) / S, h = 6 + (i % 4) * 2;
+          B.cyl(0.25, 0.45, h, x, -3.5 + h / 2, z, { color: '#1f1a1e', noPhys: true, cast: false, seg: 5 });
+          B.box(0.2, h * 0.4, 0.2, x + 0.6 / S, -3.5 + h * 0.8, z, { color: '#1f1a1e', noPhys: true, cast: false, rz: -0.8 });
+        }
+        B.sphere(16, -120 / S, 80, -170 / S, { color: '#f4efd6', emissive: '#f4efd6', ei: 1.1, basic: true, noPhys: true, cast: false });
+        // lanterns at the corners of the paving, a door on the mausoleum
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+          B.box(0.15, 1.6, 0.15, sx * 5.4, 0.8, sz * 5.4, { color: '#2a2a2a', noPhys: true });
+          B.box(0.4, 0.45, 0.4, sx * 5.4, 1.8, sz * 5.4, { color: '#ffb347', emissive: '#ff9a2a', ei: 2.2, noPhys: true });
+        }
+        B.box(1.6, 2.2, 0.05, 0, 1.1, -10.48, { color: '#120d18', noPhys: true });
+        stars = starField(B);
+        // ghosts: a wispy body, a head, dark eyes
+        const gm = { color: '#eaf2ff', emissive: '#a9c8ff', ei: 0.8, opacity: 0.78, rough: 0.6, noPhys: true, cast: false };
+        for (let i = 0; i < GH.length; i++) {
+          const g = new THREE.Group(); B.root.add(g);
+          B.mesh(new THREE.CylinderGeometry(0.42, 0.75, 1.2, 14, 1, true), { ...gm, side: true, parent: g }, 0, -0.55, 0);
+          B.mesh(new THREE.SphereGeometry(0.5, 16, 12), { ...gm, parent: g, scale: [1, 1.1, 1] }, 0, 0.25, 0);
+          for (const s of [-1, 1]) B.mesh(new THREE.SphereGeometry(0.09, 8, 6), { color: '#140c22', noPhys: true, cast: false, parent: g }, s * 0.18, 0.32, 0.44);
+          B.mesh(new THREE.SphereGeometry(0.1, 8, 6), { color: '#140c22', noPhys: true, cast: false, parent: g, scale: [1, 1.4, 0.6] }, 0, 0.08, 0.46);
+          for (const s of [-1, 1]) B.mesh(new THREE.BoxGeometry(0.16, 0.6, 0.16), { ...gm, parent: g, rz: s * 1.1 }, s * 0.62, -0.2, 0.1);
+          ghosts.push(g);
+        }
+        // the hands that come out of the ground at midnight
+        const hm = { color: '#7f9a6a', rough: 0.9, noPhys: true };
+        for (let i = 0; i < NH; i++) {
+          const g = new THREE.Group(); g.visible = false; B.root.add(g);
+          B.mesh(new THREE.CylinderGeometry(0.35, 0.45, 2.2, 10), { ...hm, parent: g }, 0, -0.9, 0);
+          B.mesh(new THREE.BoxGeometry(1.0, 0.9, 0.4), { ...hm, parent: g }, 0, 0.6, 0);
+          for (let f = 0; f < 4; f++) B.mesh(new THREE.BoxGeometry(0.2, 0.75, 0.22), { ...hm, parent: g, rz: (f - 1.5) * 0.12 }, (f - 1.5) * 0.25, 1.35, 0);
+          B.mesh(new THREE.BoxGeometry(0.22, 0.6, 0.22), { ...hm, parent: g, rz: 0.9 }, 0.62, 0.75, 0);
+          hands.push(g);
+        }
+      }
+      let gt = 0, mid = 0, midT = 0, nextMid = 24;
+      const gcd = new Map();
+      const burst = (i, sim) => {
+        const x = hx[i], z = hz[i], gy = sim.groundAt(x, 6, z, 12) ?? 0;
+        for (const a of sim.actors) {
+          if (a.state !== 'stand' && a.state !== 'rag') continue;
+          const p = sim.chestPos(a), dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
+          if (d < 2.3 && p.y < gy + 3.5) sim.knock(a, dx / (d || 1) * 5, 15, dz / (d || 1) * 5, null, 1.8, true);
+        }
+        sim.blastBreak(x, gy + 0.2, z, 1.8, 30, null, 0); // breaks tombstones, not the floor
+        sim.fx('pop', x, gy + 0.5, z);
+      };
+      const inst = {
+        spawns: ring(8, 4.6, 0.1, 0.4),
+        hills: [[0, 0, -7.5, 2.4], [0, 3.4, -12.5, 2.0], [-26, 0, 0, 2.4], [10.25, 0, 0, 2.2]],
+        cps: [[0, 0, -8, 2.5], [11, 0, 6, 2.5], [-12, 0, 1.2, 2.4], [-26, 0, 0, 2.6], [-9, 0, -3, 2.4]],
+        objects: [['crate', 4, 0.6, -7.5], ['crate', -26, 0.6, -2], ['tnt', 10, 0.6, -7], ['tnt', -10, 0.6, 9], ['beach', 3, 0.8, 4], ['banana', -3, 0.3, -3], ['duck', -24, 0.6, 2], ['bowling', 7, 0.6, 10.5], ['anvil', -4, 0.6, 4]],
+        center: [0, 0], bound: 70, cause: 'water', killY: () => -4.5,
+        danger(x, y, z, sim) {
+          for (let i = 0; i < NH; i++) if (hk[i] >= 0 && hk[i] < 1) { const dx = x - hx[i], dz = z - hz[i]; if (Math.hypot(dx, dz) < 3.2) return safeFlee(sim, x, y, z, dx, dz, 5); }
+          for (const g of GH) {
+            const [gx, gz] = gpos(g, gt), [nx, nz] = gpos(g, gt + 0.3), dx = x - gx, dz = z - gz, d = Math.hypot(dx, dz);
+            if (d > 4.5) continue;
+            const vx = nx - gx, vz = nz - gz;
+            if (vx * dx + vz * dz < 0 && d > 1.8) continue; // it's going away from me
+            // step aside, off its path
+            const side = vx * dz - vz * dx >= 0 ? 1 : -1;
+            return safeFlee(sim, x, y, z, -vz * side, vx * side, 4);
+          }
+          return null;
+        },
+        update(dt, t, sim) {
+          gt += dt * (mid ? 1.7 : 1);
+          // ghosts shove whoever they float through
+          for (const g of GH) {
+            const [gx, gz] = gpos(g, gt), [nx, nz] = gpos(g, gt + 0.05), vx = nx - gx, vz = nz - gz, vl = Math.hypot(vx, vz) || 1;
+            for (const a of sim.actors) {
+              if ((a.state !== 'stand' && a.state !== 'rag') || a.heldBy || (gcd.get(a) || 0) > t) continue;
+              const p = sim.chestPos(a), dx = p.x - gx, dz = p.z - gz, d = Math.hypot(dx, dz);
+              if (d > 1.35 || Math.abs(p.y - 1.4) > 1.8) continue;
+              const ux = vx / vl * 0.6 + dx / (d || 1) * 0.5, uz = vz / vl * 0.6 + dz / (d || 1) * 0.5, ul = Math.hypot(ux, uz) || 1;
+              gcd.set(a, t + 1.6); sim.knock(a, ux / ul * 12, 8, uz / ul * 12, null, 1.5, true); sim.fx('boo', p.x, p.y, p.z);
+            }
+          }
+          // midnight: the ghosts speed up and hands burst out of the ground near people (each one warns first)
+          if (!mid && t > nextMid) {
+            mid = 1; midT = t; hhit.fill(0); hk.fill(-1);
+            sim.announce('🕛 MIDNIGHT!', 'The graves are opening!');
+            const pick = sim.actors.filter(a => a.state === 'stand');
+            for (let i = 0; i < NH; i++) {
+              const a = pick.length ? pick[Math.floor(sim.rng() * pick.length)] : null;
+              hx[i] = a ? a.ctrl.position.x + (sim.rng() - 0.5) * 3 : (sim.rng() - 0.5) * 20 * S;
+              hz[i] = a ? a.ctrl.position.z + (sim.rng() - 0.5) * 3 : (sim.rng() - 0.5) * 20 * S;
+            }
+          }
+          if (mid) {
+            const e = t - midT;
+            for (let i = 0; i < NH; i++) {
+              const k = (e - 1 - i * 0.9) / 1.5;
+              hk[i] = k < 0 ? -1 : Math.min(k, 2);
+              if (k >= 1 && !hhit[i]) { hhit[i] = 1; burst(i, sim); }
+            }
+            if (e > 9) { mid = 0; hk.fill(2); nextMid = t + 22 + sim.rng() * 8; }
+          }
+        },
+        state: () => [gt, mid, hx[0], hz[0], hk[0], hx[1], hz[1], hk[1], hx[2], hz[2], hk[2], hx[3], hz[3], hk[3]],
+        apply(s) { gt = s[0]; mid = s[1]; for (let i = 0; i < NH; i++) { hx[i] = s[2 + i * 3]; hz[i] = s[3 + i * 3]; hk[i] = s[4 + i * 3]; } },
+        frame(dt, t, view) {
+          wfn(t);
+          // ghosts bob along and face where they're going
+          for (let i = 0; i < GH.length; i++) {
+            const m = ghosts[i], [gx, gz] = gpos(GH[i], gt), [nx, nz] = gpos(GH[i], gt + 0.05);
+            m.position.set(gx, 1.4 + Math.sin(t * 2.2 + i) * 0.25, gz); m.rotation.y = Math.atan2(nx - gx, nz - gz); m.rotation.z = Math.sin(t * 3 + i) * 0.08;
+            if (Math.random() < 0.3) view.fx.trail(gx, m.position.y - 0.7, gz, '#bcd4ff', 0.5, 0.6);
+          }
+          // midnight: the bell tolls and the lights dim
+          const E = view.engine;
+          if (E && !base) base = [E.hemi.intensity, E.sun.intensity];
+          if (E && base) { const k = 1 - 0.45 * clamp(mid, 0, 1); E.hemi.intensity = base[0] * k; E.sun.intensity = base[1] * k; }
+          if (mid > 0.5 && !tolled) { tolled = 1; view.app?.sfx?.play('ding', [-27.5 * S, 5, 2.4 * S], 1); view.fx.ring(-27.5 * S, 5.2, 2.4 * S, 3, '#ffe9a8', 0.8); }
+          else if (mid < 0.1) tolled = 0;
+          for (let i = 0; i < NH; i++) {
+            const k = hk[i], g = hands[i];
+            if (k >= 0 && k < 1 && Math.random() < 0.3) { view.fx.ring(hx[i], 0.12, hz[i], 2.3, '#b06cff', 0.3, 0.35 + 0.5 * k); if (Math.random() < 0.4) view.fx.dust(hx[i], 0.1, hz[i], 3, 1); }
+            g.visible = k >= 1 && k < 2;
+            if (g.visible) {
+              const up = Math.min(1, (k - 1) * 5), down = k > 1.6 ? (k - 1.6) / 0.4 : 0;
+              g.position.set(hx[i], -2.4 + 2.6 * up - 3 * Math.min(1, down), hz[i]); g.rotation.y = i * 1.3;
+            }
+            if (k >= 1 && !seen[i]) { seen[i] = 1; view.fx.chunks(hx[i], 0.3, hz[i], 14, ['#4d6b44', '#5b4a3c', '#3a2e24'], 6, 0.25, 1.2); view.app?.sfx?.play('crack', [hx[i], 0, hz[i]], 1); }
+            if (k < 1) seen[i] = 0;
+          }
+          // mist creeping over the ground
+          if (Math.random() < dt * 8) { const [x, , z] = view.fx.around(24); view.fx.puff(x, 0.3, z, 1, '#a99bd8', 1.5, 0.3, 4, 2, 5, 0.1, 0.16); }
+          if (stars) stars.rotation.y = t * 0.003;
         },
       };
       return inst;

@@ -723,6 +723,7 @@ export class Client {
       case 'splash': fx.splash(e[1], e[2], e[3], e[4] || 1); sfx.play('splash', P(1), 0.5); break;
       case 'sizzle': fx.puff(e[1], e[2], e[3], 8, '#eeeeee', 0.4, 2, 1, 0.5, 1.6, 1.5, 0.5); sfx.play('sizzle', P(1), 0.4); break;
       case 'pop': fx.sparks(e[1], e[2], e[3], 10, '#ffffff', 3, 0.5, 0.15, 0); sfx.play('pop', P(1), 0.4); break;
+      case 'boo': this.text('BOO!', e[1], e[2] + 1, e[3], 'hot'); fx.puff(e[1], e[2], e[3], 10, '#dfe8ff', 0.5, 2, 0.7, 0.4, 1.2, 0.3, 0.5); sfx.play('whistle', P(1), 0.6); break;
       case 'slip': this.text('WHOOPS!', e[1], e[2] + 1.2, e[3]); sfx.play('squeak', P(1)); break;
       case 'slap': this.text('SLAP!', e[1], e[2] + 0.8, e[3], 'hot'); sfx.play('slap', P(1)); break;
       case 'squeak': sfx.play('squeak', P(1)); this.text('SQUEAK!', e[1], e[2] + 0.6, e[3]); break;
@@ -734,7 +735,7 @@ export class Client {
       case 'finish': fx.confetti(e[1], e[2], e[3], 80); if (e[4] === this.myId) { sfx.play('win'); ui.big(`FINISHED #${e[5]}!`, '', 'good'); } break;
       case 'bombpass': sfx.play('pop', P(1)); if (e[4] === this.myId) ui.pop('💣 YOU HAVE THE BOMB! PASS IT!', 'bad'); else this.text('HOT POTATO!', e[1], e[2] + 1.5, e[3], 'hot'); break;
       case 'count': if (e[1] > 0) { ui.big(String(e[1]), '', 'count'); sfx.play('count'); } else { ui.big('GO!', '', 'go'); sfx.play('go'); } break;
-      case 'ann': ui.announce(e[1], e[2]); if (/MAYDAY|LAVA|STORM/.test(e[1])) sfx.play('alarm'); else if (/TURBULENCE/.test(e[1])) this.shake = Math.max(this.shake, 0.5); break;
+      case 'ann': ui.announce(e[1], e[2]); if (/MAYDAY|LAVA|STORM|TORNADO|MIDNIGHT/.test(e[1])) sfx.play('alarm'); else if (/MUSIC|LASER/.test(e[1])) sfx.play('whistle'); else if (/TURBULENCE/.test(e[1])) this.shake = Math.max(this.shake, 0.5); break;
       case 'shake': this.shake = Math.max(this.shake, e[1]); break;
       case 'buy': if (e[1] === this.myId) sfx.play('buy'); break;
       case 'struggle': fx.sparks(e[1], e[2], e[3], 2, '#9be7ff', 2, 0.3, 0.12); sfx.play('struggle', P(1), 0.5); break;

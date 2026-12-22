@@ -30,6 +30,9 @@ Matches are peer-to-peer (PeerJS), so the people you play with need to reach the
 | 🕹️ Pinball Palace | Brawl on a pinball table: a steel ball rolling around, bumpers that bounce you, flippers that fling you up the table, a drain at the bottom |
 | 🛕 Jungle Temple | Swinging logs, a rolling boulder (it warns you first), rope bridges over the river to a shrine island and a ruin |
 | 🏰 Sky Castle | A castle on a cloud: thunderstorms with lightning strikes (watch the warning rings), launch pads, rainbow bridges to cloud islands |
+| 🪩 Neon Disco | A light-up dance floor: when the music stops, every tile but the called colour drops away; laser shows you have to jump; a stage that never breaks |
+| 🌪️ Twister Farm | A tornado roams the farm, pulls you in, spins you up and throws you out (hide in the barn); windmill sails that swat you; corn rows and hay bales |
+| 👻 Haunted Graveyard | Ghosts drift through the tombstones and shove you; at midnight the lights dim and hands burst out of the ground; a plank bridge to a ruined chapel |
 
 ## Modes
 The host picks one (or Random): **Free For All**, **King of the Hill**, **Race**, **Hot Potato**, **Gold Rush**, plus:
