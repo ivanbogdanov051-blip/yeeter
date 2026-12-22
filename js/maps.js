@@ -55,7 +55,7 @@ function slabGrid(B, R, cell, core, top, h, o, alt = o, skip = null) {
     slab(B, cell - 0.06, h, cell - 0.06, x, top + ((i + j) % 2) * 0.02, z, (i + j) % 2 ? alt : o);
   }
 }
-// a w×d rectangle of nx×nz slabs centred on (x0, z0); cells where core(x, z) is true never crumble (bombs still break them)
+// a w×d rectangle of nx×nz slabs centred on (x0, z0); cells where core(x, z) is true never crumble and cannot be blown up
 function slabRect(B, x0, z0, w, d, nx, nz, top, h, o, alt = o, core = null) {
   const cw = w / nx, cd = d / nz;
   for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
@@ -1081,6 +1081,440 @@ export const MAPS = {
       return inst;
     },
   },
+  // ---------------------------------------------------------------- PINBALL
+  pinball: {
+    name: 'Pinball Palace', icon: '🕹️', scale: 1.4, desc: 'A giant pinball table. Flippers fling you up the table, bumpers bounce you away and the steel ball flattens anyone in its path. Mind the drain!',
+    theme: { skyTop: '#12052a', skyBot: '#3a0f5c', fog: '#24103f', fogNear: 60, fogFar: 220, sun: '#ffe0ff', sunI: 2.0, hemiSky: '#b18cff', hemiGround: '#2a1240', hemiI: 1.1, sunDir: [0.2, 1, 0.5], ambient: 'dust', stars: true },
+    build(B) {
+      const S = B.s, W = 11;
+      const felt = { color: '#1f5fbf', tex: 'noise', texScale: 0, rough: 0.55 }, felt2 = { color: '#2a74dc', tex: 'noise', texScale: 0, rough: 0.55 };
+      const rail = { color: '#c9ced6', metal: 0.8, rough: 0.25 };
+      // the playfield (z from -16 to 12) crumbles from the edges; the middle holds
+      slabRect(B, 0, -2, 2 * W, 28, 6, 7, 0, 1, felt, felt2, (x, z) => Math.abs(x) < 4 && Math.abs(z + 2) < 5);
+      // two inlanes lead down to the flippers; the gap between them is the drain
+      for (const s of [-1, 1]) slab(B, 7.2, 1, 3.4, s * 7.4, 0, 13.7, felt2);
+      // rails along the sides and the top (thrown hard enough, you fly right over them)
+      for (const s of [-1, 1]) B.box(0.6, 1.3, 31.6, s * (W + 0.3), 0.65, -0.4, rail);
+      B.box(2 * W + 1.2, 1.3, 0.6, 0, 0.65, -16.3, rail);
+      for (const s of [-1, 1]) B.box(4.6, 1.3, 0.6, s * (W - 1.6), 0.65, -14.6, { ...rail, ry: s * 0.785 });
+      // pop bumpers
+      const BUMP = [[-4.2, -7.5], [4.2, -7.5], [0, -11.5]], caps = [];
+      for (const [x, z] of BUMP) {
+        B.cyl(1.3, 1.4, 1.1, x, 0.55, z, { color: '#e8e8f0', metal: 0.5, rough: 0.3 });
+        if (B.vis) { const m = B.cyl(1.15, 1.15, 0.25, x, 1.2, z, { color: '#ff3fa4', emissive: '#ff3fa4', ei: 1.2, noPhys: true }).mesh; m.material = m.material.clone(); B.mats['bump' + x + z] = m.material; caps.push(m); }
+      }
+      // drop targets and lane posts (smash them)
+      for (let i = 0; i < 3; i++) {
+        B.box(1.2, 1.4, 0.4, -9 + i * 1.5, 0.7, -10, { color: '#ffd32a', emissive: '#ffb300', ei: 0.6, brk: 15 });
+        B.box(1.2, 1.4, 0.4, 6 + i * 1.5, 0.7, -10, { color: '#00e5ff', emissive: '#00b8d4', ei: 0.6, brk: 15 });
+      }
+      for (const [x, z] of [[-6, 4], [6, 4], [0, 8]]) B.cyl(0.35, 0.35, 1.4, x, 0.7, z, { color: '#ffffff', emissive: '#7ff5ff', ei: 0.5, brk: 12 });
+      const lights = [];
+      if (B.vis) {
+        // the cabinet under the table, legs, and the backbox with its glowing score panel
+        B.box(2 * W + 1.4, 6, 32, 0, -3.9, -0.4, { color: '#2b1846', tex: 'stripes', noPhys: true, cast: false });
+        for (const [x, z] of [[-10, -14], [10, -14], [-10, 13], [10, 13]]) B.box(1, 30, 1, x, -22, z, { color: '#1a1a1a', metal: 0.6, noPhys: true, cast: false });
+        B.box(2 * W + 1.4, 11, 1.4, 0, 5.5, -17.5, { color: '#2b1846', noPhys: true });
+        B.box(18, 5, 0.3, 0, 6.5, -16.7, { color: '#ff3fa4', tex: 'windows', emissive: '#ff6fc8', ei: 1.4, noPhys: true });
+        B.box(18, 0.6, 0.35, 0, 3.4, -16.7, { color: '#ffd32a', emissive: '#ffd32a', ei: 2, noPhys: true });
+        // blinking lights along the rails
+        for (let i = 0; i < 18; i++) {
+          const s = i % 2 ? 1 : -1, z = -15 + Math.floor(i / 2) * 3.3;
+          const m = B.sphere(0.25, s * (W + 0.3), 1.45, z, { color: '#ffffff', emissive: i % 3 ? '#00e5ff' : '#ffd32a', ei: 1.5, noPhys: true }).mesh;
+          m.material = m.material.clone(); B.mats['pl' + i] = m.material; lights.push(m);
+        }
+        B.box(500, 1, 500, 0, -52, 0, { color: '#140a24', tex: 'checker', rep: [80, 80], noPhys: true, cast: false });
+      }
+      // flippers: swing up every few seconds (and when the ball comes) and fling whoever is on them up the table
+      const FL = 4.4, FP = [[-7.6, 13.2], [7.6, 13.2]];
+      const flips = FP.map(([x, z]) => B.box(FL, 0.7, 1.0, x, 0.37, z, { kin: true, color: '#f5f6fa', metal: 0.3, rough: 0.3 }));
+      const fu = [0, 0], fT = [-9, -9], nextFlip = [6, 8], fired = [new Set(), new Set()];
+      const fq = new THREE.Quaternion(), Y = new THREE.Vector3(0, 1, 0);
+      const flipDir = (i) => { const side = i ? 1 : -1, th = 0.5 - fu[i] * 0.85; return [-side * Math.cos(th), Math.sin(th)]; };
+      const placeFlip = (i, dt) => {
+        const [dx, dz] = flipDir(i), cx = FP[i][0] * S + dx * FL * S / 2, cz = FP[i][1] * S + dz * FL * S / 2, f = flips[i];
+        fq.setFromAxisAngle(Y, Math.atan2(-dz, dx));
+        if (f.body) { if (dt) driveKinematic(f.body, cx, 0.37, cz, fq.x, fq.y, fq.z, fq.w, dt); else { f.body.position.set(cx, 0.37, cz); f.body.quaternion.set(fq.x, fq.y, fq.z, fq.w); } }
+        if (f.mesh) { f.mesh.position.set(cx, 0.37, cz); f.mesh.quaternion.copy(fq); }
+      };
+      const fireFlip = (i, t) => { if (t - fT[i] > 0.8) { fT[i] = t; fired[i].clear(); } };
+      const flipU = (i, t) => { const e = t - fT[i]; return e < 0.09 ? e / 0.09 : e < 0.45 ? 1 : e < 0.75 ? 1 - (e - 0.45) / 0.3 : 0; };
+      const inFlip = (i, x, z, w = 1) => { const [dx, dz] = flipDir(i), rx = x - FP[i][0] * S, rz = z - FP[i][1] * S, al = rx * dx + rz * dz; return al > -0.8 && al < FL * S + 0.8 && Math.abs(-rx * dz + rz * dx) < w * S; };
+      placeFlip(0, 0); placeFlip(1, 0);
+      // the steel ball: rolls around the table on its own, bounces off the bumpers and gets flipped back up
+      const BR = 1.6;
+      const ball = B.sphere(BR, 0, -60, 0, { kin: true, color: '#dfe6ee', metal: 0.95, rough: 0.12, ud: { hazard: 16 } });
+      let bx = 0, bz = 0, by = -60, vx = 0, vz = 0, live = 0, nextBall = 16, told = 0, jump = 1;
+      const flash = [0, 0, 0], bcd = new Map(), bq = new THREE.Quaternion(), bqa = new THREE.Quaternion(), rax = new THREE.Vector3();
+      const placeBall = (dt) => {
+        if (ball.body) { if (dt && !jump) driveKinematic(ball.body, bx, by, bz, 0, 0, 0, 1, dt); else { ball.body.position.set(bx, by, bz); ball.body.velocity.set(0, 0, 0); } }
+        jump = 0;
+        if (ball.mesh) { ball.mesh.position.set(bx, by, bz); ball.mesh.quaternion.copy(bq); }
+      };
+      placeBall(0);
+      const inst = {
+        spawns: ring(8, 5, 0.1, 0.3).map(p => [p[0], p[1], p[2] - 2]),
+        hills: [[0, 0, -2, 2.6], [-7, 0, -13, 2.2], [7, 0, -13, 2.2], [0, 0, 8, 2.2]],
+        cps: [[-8, 0, -12, 2.5], [8, 0, -12, 2.5], [8, 0, 8, 2.5], [-8, 0, 8, 2.5]],
+        objects: [['bowling', 2, 0.6, 2], ['bowling', -6, 0.6, 4], ['beach', 5, 0.8, 5], ['crate', -2, 0.6, -4], ['tnt', 8, 0.6, 2], ['tnt', -8, 0.6, -2], ['banana', 0, 0.3, 6], ['duck', -3, 0.6, 8]],
+        center: [0, -2], bound: 70, cause: 'fall', killY: () => -10,
+        danger(x, y, z) {
+          // step out of the steel ball's way
+          if (live) { const dx = x - bx, dz = z - bz, d = Math.hypot(dx, dz); if (d < 9 && vx * dx + vz * dz > 0) { const s = Math.hypot(vx, vz) || 1, px = -vz / s, pz = vx / s, side = dx * px + dz * pz >= 0 ? 1 : -1; return [x + px * side * 5, z + pz * side * 5]; } }
+          return null;
+        },
+        update(dt, t, sim) {
+          // flippers
+          for (let i = 0; i < 2; i++) {
+            if (t > nextFlip[i]) { nextFlip[i] = t + 2.5 + sim.rng() * 3; fireFlip(i, t); }
+            fu[i] = flipU(i, t); placeFlip(i, dt);
+            if (t - fT[i] > 0.2) continue;
+            const side = i ? 1 : -1;
+            for (const a of sim.actors) {
+              if ((a.state !== 'stand' && a.state !== 'rag') || a.heldBy || fired[i].has(a)) continue;
+              const p = a.state === 'stand' ? a.ctrl.position : a.parts[1].position;
+              if (p.y > 3 || !inFlip(i, p.x, p.z)) continue;
+              fired[i].add(a);
+              sim.knock(a, -side * 5 + (sim.rng() - 0.5) * 4, 11, -21 - sim.rng() * 5, null, 1.3, true);
+            }
+            for (const ob of sim.objs) { const p = ob.body.position; if (!ob.heldBy && !fired[i].has(ob) && p.y < 3 && inFlip(i, p.x, p.z)) { fired[i].add(ob); ob.body.velocity.set(-side * 4, 10, -22); ob.body.wakeUp(); } }
+          }
+          // bumpers: anyone who touches one gets bounced away
+          for (let i = 0; i < 3; i++) {
+            const x = BUMP[i][0] * S, z = BUMP[i][1] * S, R = 1.4 * S + 0.6;
+            flash[i] = Math.max(0, flash[i] - dt * 3);
+            for (const a of sim.actors) {
+              if ((a.state !== 'stand' && a.state !== 'rag') || a.heldBy || (bcd.get(a) || 0) > t) continue;
+              const p = sim.chestPos(a), dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
+              if (d > R || p.y > 3) continue;
+              bcd.set(a, t + 0.6); flash[i] = 1;
+              sim.knock(a, dx / (d || 1) * 17, 6, dz / (d || 1) * 17, null, 1.0, true);
+              sim.fx('pad', x, 1.4, z);
+            }
+            for (const ob of sim.objs) { const p = ob.body.position, dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz); if (!ob.heldBy && d < R && p.y < 3 && (bcd.get(ob) || 0) < t) { bcd.set(ob, t + 0.4); ob.body.velocity.set(dx / (d || 1) * 15, 5, dz / (d || 1) * 15); ob.body.wakeUp(); flash[i] = 1; } }
+          }
+          // the ball
+          if (!live && t > nextBall) {
+            live = 1; jump = 1; bx = 9.4 * S; bz = 11 * S; by = BR; vx = -2; vz = -30;
+            sim.fx('pad', bx, 0.3, bz);
+            if (!told) { told = 1; sim.announce('🎱 BALL IN PLAY!', 'Dodge the giant pinball!'); }
+          }
+          if (live) {
+            vz += 9 * dt; // the table tilts toward the drain
+            const sp = Math.hypot(vx, vz); if (sp > 30) { vx *= 30 / sp; vz *= 30 / sp; }
+            bx += vx * dt; bz += vz * dt;
+            const xm = W * S - BR;
+            if (bx > xm) { bx = xm; vx = -Math.abs(vx) * 0.85; } else if (bx < -xm) { bx = -xm; vx = Math.abs(vx) * 0.85; }
+            if (bz < -16 * S + BR) { bz = -16 * S + BR; vz = Math.abs(vz) * 0.8; vx += bx > 0 ? -6 : 6; }
+            // the angled top corners
+            const pen = Math.abs(bx) - bz - (24 * S - BR * 1.414);
+            if (pen > 0) { const nx = -Math.sign(bx) * 0.707, nz = 0.707, vn = vx * nx + vz * nz; if (vn < 0) { vx -= 2 * vn * nx; vz -= 2 * vn * nz; } bx += nx * pen / 1.414; bz += nz * pen / 1.414; }
+            for (let i = 0; i < 3; i++) {
+              const x = BUMP[i][0] * S, z = BUMP[i][1] * S, rr = 1.4 * S + BR, dx = bx - x, dz = bz - z, d = Math.hypot(dx, dz);
+              if (d >= rr || d < 0.01) continue;
+              const nx = dx / d, nz = dz / d, vn = vx * nx + vz * nz;
+              bx = x + nx * rr; bz = z + nz * rr;
+              if (vn < 0) { vx -= 2 * vn * nx; vz -= 2 * vn * nz; }
+              const s2 = Math.hypot(vx, vz) || 1, k = Math.max(s2, 18) / s2; vx *= k; vz *= k; flash[i] = 1; sim.fx('pad', x, 1.4, z);
+            }
+            // a good player flips it back up (most of the time)
+            for (let i = 0; i < 2; i++) if (bz > 10.5 * S && inFlip(i, bx, bz, 1.6)) {
+              if (t - fT[i] > 0.8 && sim.rng() < 0.88) fireFlip(i, t);
+              if (t - fT[i] < 0.25 && vz > -5) { vz = -(24 + sim.rng() * 8); vx = (i ? -1 : 1) * (2 + sim.rng() * 8); }
+            }
+            if (bz > 16.5 * S) { live = 0; by = -60; jump = 1; nextBall = t + 6 + sim.rng() * 5; }
+            // it smashes whatever is in its way (and bowls people over even if a contact is missed)
+            for (const e of sim.brk) if (!e.dead && !e.floor && Math.abs(e.x - bx) < e.he[0] + BR && Math.abs(e.z - bz) < e.he[2] + BR && e.y - e.he[1] < BR * 2) sim.breakPiece(e);
+            for (const a of sim.actors) {
+              if (a.state !== 'stand' || a.heldBy) continue;
+              const p = a.ctrl.position, dx = p.x - bx, dz = p.z - bz, d = Math.hypot(dx, dz);
+              if (d < BR + 0.55 && p.y < 3.4) sim.knock(a, vx * 0.6 + dx / (d || 1) * 8, 8, vz * 0.6 + dz / (d || 1) * 8, null, 1.8, true);
+            }
+          }
+          placeBall(dt);
+        },
+        state: () => [bx, by, bz, fu[0], fu[1], flash[0], flash[1], flash[2]],
+        apply(s) {
+          // roll the ball mesh by how far it moved
+          const dx = s[0] - bx, dz = s[2] - bz, d = Math.hypot(dx, dz);
+          if (d > 0.001 && d < 5) { rax.set(dz / d, 0, -dx / d); bqa.setFromAxisAngle(rax, d / BR); bq.premultiply(bqa); }
+          bx = s[0]; by = s[1]; bz = s[2]; fu[0] = s[3]; fu[1] = s[4]; flash[0] = s[5]; flash[1] = s[6]; flash[2] = s[7];
+          placeFlip(0, 0); placeFlip(1, 0); placeBall(0);
+        },
+        frame(dt, t, view) {
+          caps.forEach((m, i) => { m.material.emissiveIntensity = 1.2 + flash[i] * 3; });
+          lights.forEach((m, i) => { m.material.emissiveIntensity = (Math.sin(t * 6 - i * 0.7) > 0.3 ? 2.2 : 0.3); });
+          if (by > 0 && Math.random() < 0.5) view.fx.sparks(bx, 0.1, bz, 1, '#ffffff', 2, 0.25, 0.1, 0);
+          view.fx.ambientDust(t);
+        },
+      };
+      return inst;
+    },
+  },
+
+  // ---------------------------------------------------------------- JUNGLE TEMPLE
+  temple: {
+    name: 'Jungle Temple', icon: '🛕', scale: 1.4, desc: 'Ancient ruins above a jungle river. Dodge the rolling boulder, time the swinging logs and climb the altar.',
+    theme: { skyTop: '#7fc4e8', skyBot: '#e4f3d2', fog: '#b9d6a6', fogNear: 50, fogFar: 200, sun: '#fff2c2', sunI: 2.4, hemiSky: '#d4f0cf', hemiGround: '#2f4a22', hemiI: 1.0, sunDir: [0.5, 1, 0.2], ambient: 'leaves' },
+    build(B) {
+      const S = B.s;
+      const st = { color: '#a39a84', tex: 'rock', texScale: 0, rough: 0.95 }, st2 = { color: '#8f8873', tex: 'rock', texScale: 0, rough: 0.95 }, moss = { color: '#6f8a4e', tex: 'rock', texScale: 0, rough: 1 };
+      const plank = { color: '#9b6b3d', tex: 'planks', texScale: 0, hp: 25 };
+      // the temple floor: a solid middle, stone slabs around it that crumble
+      B.box(13, 2, 13, 0, -1, 0, st);
+      slabGrid(B, 13, 3.25, 6.5, 0, 1, st, st2);
+      // the stepped altar
+      B.box(7, 1.2, 7, 0, 0.6, 0, moss);
+      B.box(3.6, 1.2, 3.6, 0, 1.8, 0, st);
+      // pillars, carved blocks and stone heads (all breakable)
+      for (const [x, z] of [[-9.5, -9.5], [9.5, -9.5], [-9.5, 9.5], [9.5, 9.5]]) B.cyl(0.8, 0.9, 4.5, x, 2.25, z, { ...st, brk: 45 });
+      B.box(1.4, 1.4, 1.4, 6, 0.7, -9, { ...moss, brk: 25 });
+      B.box(1.4, 1.4, 1.4, -10, 0.7, 4, { ...moss, brk: 25 });
+      for (const [x, z, ry] of [[-11, -1, PI / 2], [11, -5, -PI / 2]]) B.box(2, 2.4, 1.8, x, 1.2, z, { color: '#7f7a68', tex: 'rock', texScale: 0, brk: 50, ry });
+      // east: a rope bridge of planks to the shrine island (with a golden idol)
+      for (let i = 0; i < 6; i++) slab(B, 1.25, 0.3, 2.8, 13.7 + i * 1.33, 0, 0, i % 2 ? { ...plank, color: '#8a5d34' } : plank);
+      slabRect(B, 26, 0, 10, 10, 3, 3, 0, 1, st2, moss, (x, z) => Math.abs(x - 26) < 1.7 && Math.abs(z) < 1.7);
+      B.box(1.4, 1.6, 1.4, 28.5, 0.8, -3, { color: '#e1b33b', metal: 0.7, rough: 0.3, brk: 30 });
+      // west: a fallen tree trunk to the overgrown ruin
+      slab(B, 6.2, 0.9, 1.6, -16.1, 0.02, 3, { color: '#6b4a2b', tex: 'planks', texScale: 0, hp: 40 });
+      slabRect(B, -23.5, 3, 9, 9, 3, 3, 0, 1, moss, st);
+      // the river below
+      const wfn = water(B, -5, '#3f8f6f', 0.22);
+      if (B.vis) {
+        // rope rails and posts on the bridge
+        for (const s of [-1, 1]) {
+          B.cyl(0.05, 0.05, 8, 17, 1.1, s * 1.5, { rz: PI / 2, color: '#c9a66b', noPhys: true, seg: 5 });
+          for (const x of [13.2, 20.8]) B.cyl(0.09, 0.09, 1.4, x, 0.6, s * 1.5, { color: '#6b4a2b', noPhys: true, seg: 6 });
+        }
+        // the cliffs the ruins stand on
+        B.box(26, 30, 26, 0, -16, 0, { color: '#6f6a58', tex: 'rock', noPhys: true, cast: false, rep: [6, 6] });
+        B.box(10, 30, 10, 26, -16, 0, { color: '#6f6a58', tex: 'rock', noPhys: true, cast: false, rep: [3, 6] });
+        B.box(9, 30, 9, -23.5, -16, 3, { color: '#6f6a58', tex: 'rock', noPhys: true, cast: false, rep: [3, 6] });
+        // the river runs east-west between two jungle banks
+        for (const s of [-1, 1]) B.box(420 / S, 6, 130 / S, 0, -6.5, s * 118 / S, { color: '#3f6b2c', tex: 'noise', noPhys: true, cast: false, rep: [40, 12] });
+        for (let i = 0; i < 70; i++) {
+          const side = i % 2 ? 1 : -1, x = ((i * 37) % 180 - 90) / S, z = side * (58 + ((i * 53) % 40)) / S, h = 9 + (i % 5) * 2.5, g = (i * 7) % 3;
+          B.cyl(0.18, 0.28, h + 4, x, -3.5 + (h + 4) / 2 - 0.5, z, { color: '#4a3220', noPhys: true, cast: false, seg: 6 });
+          B.sphere(3.4 + g, x, h, z, { ico: 1, flat: true, color: ['#3f7d34', '#4f8f3a', '#2f6b2a'][g], noPhys: true, cast: false });
+          B.sphere(2.4 + g * 0.6, x + 1.6 / S, h - 1.4, z - 1.2 / S, { ico: 1, flat: true, color: ['#4f8f3a', '#3f7d34', '#5c9c44'][g], noPhys: true, cast: false });
+        }
+        // a few trees on rocks in the river, near the ruins
+        for (const [x, z] of [[-9, 21], [14, -19], [-30, -14], [34, 13], [20, 22]]) {
+          B.cyl(1.2, 1.6, 6, x, -5, z, { color: '#59584a', tex: 'rock', noPhys: true, cast: false, seg: 8 });
+          B.cyl(0.18, 0.28, 12, x, 3, z, { color: '#4a3220', noPhys: true, cast: false, seg: 6 });
+          B.sphere(4, x, 9, z, { ico: 1, flat: true, color: '#3f7d34', noPhys: true, cast: false });
+        }
+      }
+      // swinging logs: one sweeps across the rope bridge, one across the north side of the temple
+      const PY = 11, LR = 9.5;
+      const LOGS = [{ px: 17, pz: 0, along: 'z', ph: 0, sp: 1.35 }, { px: 0, pz: -10.5, along: 'x', ph: 1.7, sp: 1.15 }];
+      for (const L of LOGS) {
+        L.a = 0; L.m = B.cyl(0.75, 0.75, 4.5, L.px, 1.5, L.pz, { kin: true, ...(L.along === 'z' ? { rz: PI / 2 } : { rx: PI / 2 }), color: '#7a5532', tex: 'planks', texScale: 0, ud: { hazard: 13 }, seg: 10 });
+        const q = L.m.body ? L.m.body.quaternion : L.m.mesh.quaternion;
+        L.q0 = new THREE.Quaternion(q.x, q.y, q.z, q.w);
+        if (B.vis) {
+          L.rope = B.cyl(0.07, 0.07, LR, L.px, PY - LR / 2, L.pz, { color: '#c9a66b', noPhys: true, seg: 5 }).mesh;
+          // the frame it hangs from
+          const o = L.along === 'z' ? [3.8, 0] : [0, 3.8];
+          for (const s of [-1, 1]) B.cyl(0.25, 0.3, PY + 1, L.px + s * o[0], (PY + 1) / 2 - 0.5, L.pz + s * o[1], { color: '#5b3d22', noPhys: true, seg: 8 });
+          B.box(L.along === 'z' ? 8 : 0.5, 0.5, L.along === 'z' ? 0.5 : 8, L.px, PY + 0.2, L.pz, { color: '#5b3d22', noPhys: true });
+        }
+      }
+      const lq = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1), up = new THREE.Vector3(0, 1, 0), tv = new THREE.Vector3();
+      const logPos = (L) => { const px = L.px * S, pz = L.pz * S, h = PY - LR * Math.cos(L.a), o = LR * Math.sin(L.a); return L.along === 'z' ? [px, h, pz + o] : [px + o, h, pz]; };
+      const placeLog = (L, dt) => {
+        const [x, y, z] = logPos(L);
+        lq.setFromAxisAngle(L.along === 'z' ? X : Z, L.along === 'z' ? -L.a : L.a).multiply(L.q0);
+        if (L.m.body) { if (dt) driveKinematic(L.m.body, x, y, z, lq.x, lq.y, lq.z, lq.w, dt); else { L.m.body.position.set(x, y, z); L.m.body.quaternion.set(lq.x, lq.y, lq.z, lq.w); } }
+        if (L.m.mesh) { L.m.mesh.position.set(x, y, z); L.m.mesh.quaternion.copy(lq); }
+        if (L.rope) { const px = L.px * S, pz = L.pz * S; L.rope.position.set((px + x) / 2, (PY + y) / 2, (pz + z) / 2); L.rope.quaternion.setFromUnitVectors(up, tv.set(px - x, PY - y, pz - z).normalize()); }
+      };
+      LOGS.forEach(L => placeLog(L, 0));
+      // the boulder: every so often it rolls the length of the temple down one of four lanes
+      const BRAD = 2.0, LANES = [[1, 0, 9.5], [-1, 0, -9.5], [0, 1, -9.5], [0, -1, 9.5]];
+      const boulder = B.sphere(BRAD, 0, -60, 0, { kin: true, color: '#8d8272', tex: 'rock', ico: 1, flat: true, ud: { hazard: 17 } });
+      let bl = 0, bp = -40, bOn = 0, warnT = 0, nextB = 18, jump = 1, rolling = 0, cbx = 0, cbz = 0;
+      const bq = new THREE.Quaternion(), bqa = new THREE.Quaternion(), rax = new THREE.Vector3(), lcd = new Map();
+      const bPos = () => { const [dx, dz, off] = LANES[bl]; return dx ? [dx * bp, off * S] : [off * S, dz * bp]; };
+      const placeBoulder = (dt) => {
+        const [x, z] = bPos(), y = rolling ? BRAD : -60;
+        if (boulder.body) { if (dt && !jump) driveKinematic(boulder.body, x, y, z, 0, 0, 0, 1, dt); else { boulder.body.position.set(x, y, z); boulder.body.velocity.set(0, 0, 0); } }
+        jump = 0;
+        if (boulder.mesh) { boulder.mesh.position.set(x, y, z); boulder.mesh.quaternion.copy(bq); }
+      };
+      placeBoulder(0);
+      const inst = {
+        spawns: ring(8, 5.2, 0.1, 0.4),
+        hills: [[0, 2.4, 0, 1.8], [26, 0, 2, 2.4], [-23.5, 0, 3, 2.2], [0, 0, 10, 2.4]],
+        cps: [[0, 0, -10, 2.5], [26, 0, 0, 2.5], [0, 0, 10, 2.5], [-23.5, 0, 3, 2.4]],
+        objects: [['crate', 4, 0.6, -9], ['crate', -4, 0.6, 9], ['tnt', 10, 0.6, 2], ['tnt', -24, 0.6, 3], ['banana', 2, 0.3, 8], ['bowling', -8, 0.6, -3], ['beach', 26, 0.8, 2], ['duck', 8, 0.6, 6], ['fish', 25, 0.6, -2]],
+        center: [0, 0], bound: 70, cause: 'water', killY: () => -4.5,
+        danger(x, y, z) {
+          if (bOn) {
+            const [ldx, ldz, off] = LANES[bl], [bx, bz] = bPos(), perp = ldx ? z - off * S : x - off * S, along = ldx ? (x - bx) * ldx : (z - bz) * ldz;
+            if (Math.abs(perp) < BRAD + 2 && along > -3 && along < 22) { const s = perp >= 0 ? 1 : -1; return ldx ? [x, z + s * 6] : [x + s * 6, z]; }
+          }
+          for (const L of LOGS) { const [lx, ly, lz] = logPos(L); if (ly < 3.5 && Math.hypot(x - lx, z - lz) < 4.5) return [x + (x - lx) * 1.5, z + (z - lz) * 1.5]; }
+          return null;
+        },
+        update(dt, t, sim) {
+          // logs
+          for (const L of LOGS) {
+            const a0 = L.a; L.a = Math.sin(t * L.sp + L.ph); placeLog(L, dt);
+            const [lx, ly, lz] = logPos(L), w = (L.a - a0) / (dt || 1);
+            if (ly > 3.2 || Math.abs(w) < 0.4) continue;
+            for (const a of sim.actors) {
+              if (a.state !== 'stand' || a.heldBy || (lcd.get(a) || 0) > t) continue;
+              const p = a.ctrl.position, ax = L.along === 'z' ? Math.abs(p.x - lx) : Math.abs(p.z - lz), bd = L.along === 'z' ? Math.abs(p.z - lz) : Math.abs(p.x - lx);
+              if (ax < 2.4 * S && bd < 1.3 && Math.abs(p.y - ly) < 1.8) {
+                lcd.set(a, t + 0.8); const s = Math.sign(w);
+                sim.knock(a, L.along === 'x' ? s * 15 : 0, 7, L.along === 'z' ? s * 15 : 0, null, 1.6, true);
+              }
+            }
+          }
+          // boulder
+          if (!bOn && t > nextB) { bOn = 1; bl = Math.floor(sim.rng() * 4); bp = -34 * S; warnT = t + 1.4; jump = 1; sim.announce('🪨 BOULDER!', 'Get out of its way!'); }
+          rolling = bOn && t > warnT ? 1 : 0;
+          if (rolling) {
+            bp += 13 * dt;
+            if (bp > 34 * S) { bOn = 0; rolling = 0; jump = 1; nextB = t + 13 + sim.rng() * 7; }
+            const [bx, bz] = bPos(), [ldx, ldz] = LANES[bl];
+            for (const e of sim.brk) if (!e.dead && !e.floor && Math.abs(e.x - bx) < e.he[0] + BRAD && Math.abs(e.z - bz) < e.he[2] + BRAD && e.y - e.he[1] < BRAD * 1.5) sim.breakPiece(e);
+            for (const a of sim.actors) {
+              if (a.state !== 'stand' || a.heldBy) continue;
+              const p = a.ctrl.position, dx = p.x - bx, dz = p.z - bz, d = Math.hypot(dx, dz);
+              if (d < BRAD + 0.6 && p.y < 4) sim.knock(a, ldx * 14 + dx / (d || 1) * 6, 8, ldz * 14 + dz / (d || 1) * 6, null, 1.8, true);
+            }
+          }
+          placeBoulder(dt);
+        },
+        state: () => [bp, bl, rolling, bOn && !rolling ? 1 : 0, LOGS[0].a, LOGS[1].a],
+        apply(s) {
+          const was = rolling; bp = s[0]; bl = Math.round(s[1]); rolling = s[2] > 0.5 ? 1 : 0; bOn = rolling || s[3] > 0.5 ? 1 : 0;
+          const [x, z] = bPos(), d = Math.hypot(x - cbx, z - cbz);
+          if (was && rolling && d > 0.001 && d < 5) { rax.set((z - cbz) / d, 0, -(x - cbx) / d); bqa.setFromAxisAngle(rax, d / BRAD); bq.premultiply(bqa); }
+          cbx = x; cbz = z; LOGS[0].a = s[4]; LOGS[1].a = s[5];
+          LOGS.forEach(L => placeLog(L, 0)); placeBoulder(0);
+        },
+        frame(dt, t, view) {
+          wfn(t);
+          // rumble and dust where the boulder is about to come from, then a dust trail behind it
+          if (bOn && !rolling && Math.random() < 0.5) { const [dx, dz, off] = LANES[bl], e = 30 * S; view.fx.dust(dx ? -dx * e : off * S, 0.2, dx ? off * S : -dz * e, 3, 1.5); }
+          if (rolling && Math.random() < 0.6) { const [x, z] = bPos(); view.fx.dust(x, 0.2, z, 2, 1.2); }
+          view.fx.ambientLeaves(t);
+        },
+      };
+      return inst;
+    },
+  },
+
+  // ---------------------------------------------------------------- SKY CASTLE
+  sky: {
+    name: 'Sky Castle', icon: '🏰', scale: 1.4, desc: 'A castle in the clouds. Bounce to the cloud islands, cross the rainbow bridges and stay off the glowing rings when the thunderstorm rolls in.',
+    theme: { skyTop: '#2f7fe0', skyBot: '#bfe0ff', fog: '#9fc8f2', fogNear: 90, fogFar: 330, sun: '#fff6e0', sunI: 2.3, hemiSky: '#d8ecff', hemiGround: '#6f7f9c', hemiI: 0.95, sunDir: [0.3, 1, 0.4], ambient: 'snow' /* bright scene: softer bloom */ },
+    build(B) {
+      const S = B.s;
+      const st = { color: '#b8ab95', tex: 'rock', texScale: 0, rough: 0.9 }, st2 = { color: '#a89b85', tex: 'rock', texScale: 0, rough: 0.9 };
+      const cloud = { color: '#f4f8ff', tex: 'noise', texScale: 0, rough: 1 }, cloud2 = { color: '#dfeafa', tex: 'noise', texScale: 0, rough: 1 };
+      // the courtyard: a solid fountain in the middle, stone slabs around it
+      B.box(4, 2, 4, 0, -1, 0, st);
+      slabGrid(B, 10, 4, 2.5, 0, 1, st, st2);
+      B.cyl(1.6, 1.8, 0.8, 0, 0.4, 0, { color: '#bfc8d6', rough: 0.4, brk: 40 });
+      B.sphere(0.8, 0, 1.6, 0, { ico: 0, color: '#8ff0ff', emissive: '#4fd8ff', ei: 1.4, rough: 0.1, brk: 20 });
+      // low battlements with gaps (breakable) and four towers
+      for (const s of [-1, 1]) for (const k of [-1, 1]) {
+        B.box(0.6, 1, 5.5, s * 10.3, 0.5, k * 6.3, { ...st, brk: 35 });
+        B.box(5.5, 1, 0.6, k * 6.3, 0.5, s * 10.3, { ...st, brk: 35 });
+        B.cyl(1.6, 1.8, 8, s * 11.2, 1, k * 11.2, st);
+        if (B.vis) { B.cyl(0.05, 2.2, 3, s * 11.2, 6.5, k * 11.2, { color: '#3b6fd8', noPhys: true }); B.box(0.08, 1.2, 0.9, s * 11.2, 8.9, k * 11.2 + 0.5 / S, { color: '#ff5e5e', noPhys: true }); }
+      }
+      // four cloud islands; the north and south ones have rainbow bridges, the others need a launch pad
+      const CL = [[0, -19], [0, 19], [19, 0], [-19, 0]];
+      for (const [cx, cz] of CL) slabRect(B, cx, cz, 8, 8, 2, 2, 0, 1, cloud, cloud2);
+      const RB = ['#ff5e5e', '#ffb347', '#ffe66d', '#6ee7a0', '#5ab8ff', '#a78bfa'];
+      for (const s of [-1, 1]) for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++)
+        slab(B, 0.48, 0.4, 2.48, (i - 2.5) * 0.5, 0, s * (11.25 + j * 2.5), { color: RB[i], emissive: RB[i], ei: 0.3, rough: 0.5, hp: 25 });
+      const PADS = [[8.2, 0, 0], [-8.2, 0, 0], [19, 0, 0], [-19, 0, 0], [0, 0, 19], [0, 0, -19]];
+      for (const [x, y, z] of PADS) pad(B, x, y, z);
+      const storm = [];
+      if (B.vis) {
+        // puffy cloud edges, a sea of clouds below, the sun
+        for (const [cx, cz] of CL) for (let i = 0; i < 10; i++) { const a = i / 10 * PI * 2; B.sphere(2.2 + (i % 3) * 0.6, cx + Math.sin(a) * 4.2, -0.9 - (i % 2) * 0.5, cz + Math.cos(a) * 4.2, { color: '#ffffff', rough: 1, noPhys: true, cast: false }); }
+        for (let i = 0; i < 50; i++) { const a = i * 2.39996, r = (45 + (i % 9) * 13) / S; B.sphere(6 + (i % 4) * 3, Math.sin(a) * r, -26 - (i % 5) * 3, Math.cos(a) * r, { color: i % 3 ? '#ffffff' : '#e6f0ff', rough: 1, noPhys: true, cast: false, recv: false, scale: [1.6, 0.6, 1.2] }); }
+        B.box(22, 6, 22, 0, -4.2, 0, { color: '#8c8170', tex: 'rock', noPhys: true, cast: false, rep: [6, 2] });
+        B.cyl(0.1, 11, 16, 0, -15, 0, { color: '#7d7262', tex: 'rock', noPhys: true, cast: false });
+        B.sphere(14, 120 / S, 90, -160 / S, { color: '#fff6c2', emissive: '#fff1a8', ei: 1.5, basic: true, noPhys: true, cast: false });
+        // storm clouds that gather over the strike spots
+        for (let i = 0; i < 3; i++) { const m = B.sphere(3.2, 0, -80, 0, { ico: 1, flat: true, color: '#4a5266', rough: 1, noPhys: true, cast: false, scale: [1.6, 0.7, 1.3] }).mesh; m.visible = false; storm.push(m); }
+      }
+      // the thunderstorm: three glowing rings appear near players, then lightning strikes each one
+      const N = 3, sx = [0, 0, 0], sz = [0, 0, 0], sw = [0, 0, 0], hit = [0, 0, 0], seen = [0, 0, 0];
+      let nextStorm = 16, stormOn = 0, stormT = 0;
+      const strike = (i, sim) => {
+        const x = sx[i], z = sz[i], gy = sim.groundAt(x, 12, z, 40) ?? 0;
+        for (const a of sim.actors) {
+          if (a.state !== 'stand' && a.state !== 'rag') continue;
+          const p = sim.chestPos(a), dx = p.x - x, dz = p.z - z, d = Math.hypot(dx, dz);
+          if (d < 3.4 && p.y < gy + 4) sim.knock(a, dx / (d || 1) * 12, 12, dz / (d || 1) * 12, null, 1.8, true);
+        }
+        sim.blastBreak(x, gy + 0.3, z, 2.6, 45, null, 0.5);
+        sim.fx('boom', x, gy + 0.3, z, 1.1, 0);
+      };
+      const inst = {
+        spawns: ring(8, 6.5, 0.1, 0.4),
+        hills: [[0, 0, -6, 2.4], [0, 0, -19, 2.4], [0, 0, 19, 2.4], [19, 0, 0, 2.2]],
+        cps: [[0, 0, -19, 2.6], [19, 0, 0, 2.6], [0, 0, 19, 2.6], [-19, 0, 0, 2.6]],
+        objects: [['crate', 5, 0.6, 5], ['crate', -5, 0.6, -5], ['tnt', 6, 0.6, -6], ['tnt', -19, 0.6, 2], ['beach', -6, 0.8, 6], ['banana', 3, 0.3, -3], ['duck', 19, 0.6, 2], ['bowling', 0, 0.6, 18], ['anvil', 2, 0.6, -18]],
+        center: [0, 0], bound: 70, cause: 'fall', killY: () => -14, pads: PADS.map(p => [...p, 15, 9]),
+        danger(x, y, z) {
+          for (let i = 0; i < N; i++) if (sw[i] > 0 && sw[i] <= 1) { const dx = x - sx[i], dz = z - sz[i], d = Math.hypot(dx, dz); if (d < 4.5) return [x + dx / (d || 1) * 6, z + dz / (d || 1) * 6]; }
+          return null;
+        },
+        update(dt, t, sim) {
+          if (!stormOn && t > nextStorm) {
+            stormOn = 1; stormT = t; sim.announce('⛈️ THUNDERSTORM!', 'Get off the glowing rings!');
+            const pick = sim.actors.filter(a => a.state === 'stand');
+            for (let i = 0; i < N; i++) {
+              const a = pick.length ? pick[Math.floor(sim.rng() * pick.length)] : null;
+              sx[i] = a ? a.ctrl.position.x + (sim.rng() - 0.5) * 3 : (sim.rng() - 0.5) * 20 * S;
+              sz[i] = a ? a.ctrl.position.z + (sim.rng() - 0.5) * 3 : (sim.rng() - 0.5) * 20 * S;
+              hit[i] = 0;
+            }
+          }
+          if (!stormOn) return;
+          const e = t - stormT;
+          for (let i = 0; i < N; i++) {
+            const k = (e - i * 0.5) / 1.6; // staggered, 1.6 s warning each
+            if (k < 0) sw[i] = 0;
+            else if (k < 1) sw[i] = Math.max(0.01, k);
+            else if (!hit[i]) { hit[i] = 1; sw[i] = 2; strike(i, sim); }
+            else if (k > 1.3) sw[i] = 0;
+          }
+          if (e > 0.5 * (N - 1) + 2.2) { stormOn = 0; nextStorm = t + 11 + sim.rng() * 6; sw.fill(0); }
+        },
+        state: () => [sx[0], sz[0], sw[0], sx[1], sz[1], sw[1], sx[2], sz[2], sw[2]],
+        apply(s) { for (let i = 0; i < N; i++) { sx[i] = s[i * 3]; sz[i] = s[i * 3 + 1]; sw[i] = s[i * 3 + 2]; } },
+        frame(dt, t, view) {
+          for (let i = 0; i < N; i++) {
+            const w = sw[i], m = storm[i];
+            if (m) { m.visible = w > 0; if (w > 0) m.position.set(sx[i], 13 + Math.sin(t * 2 + i) * 0.3, sz[i]); }
+            if (w > 0 && w <= 1.2 && Math.random() < 0.25) view.fx.ring(sx[i], 0.12, sz[i], 3.4, '#ffe14d', 0.3, 0.35 + 0.5 * Math.min(1, w));
+            // the bolt: a jagged line from the storm cloud down to the ground
+            if (w >= 1.5 && !seen[i]) {
+              seen[i] = 1;
+              let x = sx[i], z = sz[i];
+              for (let y = 12.5; y > 0; y -= 0.5) { x += (Math.random() - 0.5) * 0.7; z += (Math.random() - 0.5) * 0.7; view.fx.trail(x, y, z, '#fff7a8', 0.6, 0.35); view.fx.trail(x, y, z, '#ffffff', 0.3, 0.3); }
+              view.fx.sparks(sx[i], 0.3, sz[i], 24, '#fff7a8', 8, 0.5, 0.16, -6);
+              view.app?.sfx?.play('crack', [sx[i], 0, sz[i]], 1);
+            }
+            if (w < 1.5) seen[i] = 0;
+          }
+        },
+      };
+      return inst;
+    },
+  },
+
 };
 
 export const VOTE_MAPS = Object.keys(MAPS).filter(k => !MAPS[k].lobby);

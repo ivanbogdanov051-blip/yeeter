@@ -1810,7 +1810,8 @@ export class Sim {
     this.map.blast?.(x, y, z, r, dmg * floorMul, this);
   }
   damagePiece(e, dmg, by) {
-    if (e.dead || !(dmg > 0)) return;
+    // a map's core floor (the middle that never crumbles) cannot be blown up either, so hills and spawns there stay solid
+    if (e.dead || !(dmg > 0) || e.core) return;
     if (by != null) { const a = this.actorById(by); if (a && this.has(a, 'demo')) dmg *= 2.5; }
     e.hp -= dmg;
     if (e.hp <= 0) return this.breakPiece(e);

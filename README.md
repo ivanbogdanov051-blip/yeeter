@@ -27,6 +27,9 @@ Matches are peer-to-peer (PeerJS), so the people you play with need to reach the
 | 🚂 Rail Rumble | Low bridges sweep the roofs (duck into a low car or hang off the side), sudden braking; in FFA the rear cars break away |
 | 🏙️ Rooftop Rumble | Skylights you can throw people through, a girder to fight on, a news chopper whose downdraft blows you off |
 | 🍳 Kitchen Chaos | Tiny brawlers on a giant counter: hot burners, a rolling pin to jump over, a toaster that launches you |
+| 🕹️ Pinball Palace | Brawl on a pinball table: a steel ball rolling around, bumpers that bounce you, flippers that fling you up the table, a drain at the bottom |
+| 🛕 Jungle Temple | Swinging logs, a rolling boulder (it warns you first), rope bridges over the river to a shrine island and a ruin |
+| 🏰 Sky Castle | A castle on a cloud: thunderstorms with lightning strikes (watch the warning rings), launch pads, rainbow bridges to cloud islands |
 
 ## Modes
 The host picks one (or Random): **Free For All**, **King of the Hill**, **Race**, **Hot Potato**, **Gold Rush**, plus:
