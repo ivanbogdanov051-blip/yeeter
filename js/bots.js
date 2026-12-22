@@ -5,9 +5,9 @@ import { B, G } from './config.js';
 import { CTRL_FOOT } from './physics.js';
 
 export const BOT_LEVELS = {
-  easy:   { power: 0.72, react: [0.8, 1.5], aim: 0.65, aggro: 0.35, mash: 0.10, edge: 0.75, charge: 0.5, idle: 0.35, turn: 5, clutch: 0.2, climb: [0.6, 1.6] },
-  normal: { power: 0.88, react: [0.5, 1.0], aim: 0.4, aggro: 0.45, mash: 0.17, edge: 0.92, charge: 0.8, idle: 0.2, turn: 8, clutch: 0.45, climb: [0.3, 1.0] },
-  hard:   { power: 1, react: [0.25, 0.5], aim: 0.18, aggro: 0.75, mash: 0.26, edge: 0.99, charge: 1.0, idle: 0.08, turn: 12, clutch: 0.75, climb: [0.15, 0.5] },
+  easy:   { power: 0.72, react: [0.8, 1.5], aim: 0.65, aggro: 0.35, mash: 0.08, edge: 0.75, charge: 0.5, idle: 0.35, turn: 5, clutch: 0.2, climb: [0.6, 1.6] },
+  normal: { power: 0.88, react: [0.5, 1.0], aim: 0.4, aggro: 0.45, mash: 0.12, edge: 0.92, charge: 0.8, idle: 0.2, turn: 8, clutch: 0.45, climb: [0.3, 1.0] },
+  hard:   { power: 1, react: [0.25, 0.5], aim: 0.18, aggro: 0.75, mash: 0.17, edge: 0.99, charge: 1.0, idle: 0.08, turn: 12, clutch: 0.75, climb: [0.15, 0.5] },
 };
 const PERSONAS = ['brawler', 'collector', 'sneaky', 'chaos'];
 
@@ -211,5 +211,7 @@ export function botThink(sim, a, dt) {
     if (R() < (ai.persona === 'chaos' ? 0.01 : 0.002) && safeJump()) press(ai, B.JUMP, 0.1);
   }
   for (const x of ai.btn) if (x.from <= ai.clock) inp.b |= x.m;
+  // glider owners hold jump on long falls
+  if (!a.grounded && a.airT > 0.35 && a.ctrl.velocity.y < -3 && sim.has(a, 'glide')) inp.b |= B.JUMP;
   sim.setInput(a.id, inp);
 }

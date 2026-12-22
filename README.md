@@ -31,4 +31,6 @@ Matches are peer-to-peer (PeerJS), so the people you play with need to reach the
 ## Tips
 - Got thrown? Hold grab as you fly past an edge to catch it (a "clutch save").
 - Cyan pads launch you into the air, and supply drops fall from the sky during rounds.
+- Grabbed? Mash jump fast and keep going: escape progress drains if you stop.
+- The shop has 7 upgrades (Strength, Speed, Jump, Balance, Grip, Quick Hands, Heavyweight) and 13 moves, including Bear Hug, Human Cannonball, Glider, Kip-Up, Sticky Feet and Second Wind (one extra life per round).
 - Graphics: High adds bloom and sky reflections, Medium keeps reflections, and Low turns off shadows for phones.

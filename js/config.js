@@ -31,6 +31,8 @@ export const UPGRADES = {
   jmp: { name: 'Jump', icon: '🦘', desc: 'Jump higher' },
   bal: { name: 'Balance', icon: '⚓', desc: 'Harder to knock down, recover faster' },
   grip: { name: 'Grip', icon: '✊', desc: 'Longer grab reach, victims escape slower' },
+  chg: { name: 'Quick Hands', icon: '⚡', desc: 'Throws & pushes charge up faster' },
+  wt: { name: 'Heavyweight', icon: '🪨', desc: 'You get thrown, pushed & blasted less far' },
 };
 export const UP_COST = [150, 250, 400, 600, 850];
 export const UP_MAX = 5;
@@ -43,6 +45,12 @@ export const MOVES = {
   clap: { name: 'Thunder Clap', icon: '👏', key: 'Q (hold)', cost: 450, desc: 'Chargeable shockwave all around you' },
   swing: { name: 'Giant Swing', icon: '🌀', key: 'passive', cost: 400, desc: 'Charging a player throw spins them around you. 1.5x power!' },
   yeet: { name: 'Super Yeet', icon: '🚀', key: 'passive', cost: 500, desc: 'Fully charged throws go 40% further and leave a fire trail' },
+  bearhug: { name: 'Bear Hug', icon: '🐻', key: 'passive', cost: 300, desc: 'People you grab take 60% longer to escape' },
+  cannon: { name: 'Human Cannonball', icon: '💥', key: 'passive', cost: 450, desc: 'Players you throw bowl others over and blast everyone nearby when they land' },
+  glide: { name: 'Glider', icon: '🪂', key: 'hold Space', cost: 300, desc: 'Hold jump while falling to glide down slowly' },
+  kipup: { name: 'Kip-Up', icon: '🤸', key: 'passive', cost: 250, desc: 'Get back on your feet much faster after being knocked down' },
+  sticky: { name: 'Sticky Feet', icon: '🧲', key: 'passive', cost: 200, desc: 'Full grip on ice, never slip on bananas, wind barely moves you' },
+  rebound: { name: 'Second Wind', icon: '🔁', key: 'passive', cost: 650, desc: 'Once per round, falling off sends you back to a spawn instead of knocking you out' },
 };
 
 export const MODES = {

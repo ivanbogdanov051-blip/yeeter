@@ -508,6 +508,7 @@ export class Client {
       case 'ledge': fx.dust(e[1], e[2], e[3], 3, 0.5); sfx.play('grab', P(1), 0.6); break;
       case 'climb': fx.dust(e[1], e[2], e[3], 4, 0.6); sfx.play('jump', P(1), 0.7); break;
       case 'clutch': fx.sparks(e[1], e[2], e[3], 16, '#7bed9f', 4, 0.5, 0.18); this.text('CLUTCH!', e[1], e[2] + 0.8, e[3], 'hot'); if (e[4] === this.myId) { sfx.play('ding'); ui.pop('🧗 Clutch save!'); } break;
+      case 'rebound': fx.ring(e[1], e[2] + 0.2, e[3], 2.5, '#7bed9f', 0.6); fx.sparks(e[1], e[2], e[3], 24, '#7bed9f', 6, 0.8, 0.2, 4); sfx.play('pad', P(1)); this.text('SECOND WIND!', e[1], e[2] + 1.2, e[3], 'hot'); if (e[4] === this.myId) ui.pop('🔁 Second Wind — back in the fight!', 'gold'); break;
       case 'slipoff': this.text('SLIP!', e[1], e[2] + 0.5, e[3]); break;
       case 'drop': fx.ring(e[1], e[2] + 0.1, e[3], 2.2, '#ff5e3a', 1.4, 0.9); fx.sparks(e[1], e[2] + 0.2, e[3], 12, '#ffd32a', 3, 0.8, 0.2, 2); sfx.play('whistle', P(1), 0.7); break;
     }
