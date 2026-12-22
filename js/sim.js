@@ -44,7 +44,7 @@ export class Sim {
     this.elim = []; this.finish = [];
     this.slowmo = 0; this.lastCount = 4;
     for (const o of this.map.objects) this.spawnObj(o[0], o[1], o[2], o[3], 0, 0, 0, { home: [o[1], o[2], o[3]] });
-    this.bountyId = -1; this.infStarted = false;
+    this.bountyId = -1; this.infStarted = false; this.forgeQ = []; this.zones = [];
     this.hillIdx = 0; this.hillT = 0; this.bomb = null; this.bombT = 2; this.bombLeft = 0; this.bombOwner = -1;
     this.coinT = 0; this.raceEnd = Infinity; this.dropT = this.lobby ? 4 : 9; this.padCd = {};
     this.map.update?.(1 / 60, 0, this);
@@ -102,7 +102,7 @@ export class Sim {
       input: { mx: 0, mz: 0, yaw: 0, pitch: 0, b: 0, pressed: 0, released: 0, fp: 0 },
       grounded: false, coyote: 0, jumps: 1, gVel: new V3(), groundBody: null, airT: 0, fallV: 0,
       holding: null, heldBy: null, stun: 0, ragT: 0, escape: 0, heldT: 0, lastHit: null, thrownBy: null, thrownT: -9, grabLock: false, freeFrom: -1, freeT: -9,
-      cd: { grab: 0, push: 0, dash: 0, kick: 0, clap: 0, pound: 0, hang: 0, slide: 0, wj: 0, hook: 0, upper: 0, blink: 0, tnt: 0, shield: 0, freeze: 0 }, zipT: 0, upT: 0, skidT: 0, chg: null, chgT: 0, hang: null, hangT: 0, slideT: 0, climbT: 0,
+      cd: { grab: 0, push: 0, dash: 0, kick: 0, clap: 0, pound: 0, hang: 0, slide: 0, wj: 0, hook: 0, upper: 0, blink: 0, tnt: 0, shield: 0, freeze: 0, forge: 0 }, zipT: 0, upT: 0, skidT: 0, chg: null, chgT: 0, hang: null, hangT: 0, slideT: 0, climbT: 0,
       pushT: 0, kickT: 0, kickC: 0, poundT: 0, clapT: 0, dashT: 0, knockT: 0, prot: 2, swingA: 0, fire: 0,
       score: 0, cp: 0, lap: 0, respawnT: 0, out: false, inHill: false, ai: {},
       shieldT: 0, jetFuel: 1.1, jetOn: false, frozen: 0, blowFuel: 2.2, blowOn: false, blowX: 0, blowZ: 0, rageT: 0, zom: false,
@@ -156,7 +156,7 @@ export class Sim {
     a.ctrl.velocity.set(0, 0, 0);
     setGroup(a.parts, G.PART, PART_MASK);
     Object.assign(a, { state: 'stand', stun: 0, holding: null, heldBy: null, grabLock: false, freeFrom: -1, chg: null, hang: null, slideT: 0, pushT: 0, kickT: 0, poundT: 0, dashT: 0, clapT: 0, knockT: 0, prot: 2, blend: 0, fire: 0, lastHit: null, fallV: 0, airT: 0, lastSp: null,
-      shieldT: 0, frozen: 0, jetFuel: 1.1, jetOn: false, blowOn: false, blowX: 0, blowZ: 0, rageT: 0 });
+      shieldT: 0, frozen: 0, jetFuel: 1.1, jetOn: false, blowOn: false, blowX: 0, blowZ: 0, rageT: 0, fdash: null });
     const c = this.map.center;
     a.yaw = Math.atan2(c[0] - p[0], c[1] - p[2]);
     if (Math.hypot(c[0] - p[0], c[1] - p[2]) < 0.5) a.yaw = 0;
@@ -188,6 +188,7 @@ export class Sim {
     for (const a of this.actors) this.updateActor(a, dt, frozen);
     this.updateObjs(dt);
     if (this.phase === 'play') { this.envUpdate(dt); this.chaosUpdate(dt); this.decayUpdate(); }
+    if (this.forgeQ.length || this.zones.length) this.forgeUpdate(dt);
     try { this.world.step(dt); } catch (e) { this.recover(e); }
     this.sanitize();
     this.processHits();
@@ -234,7 +235,12 @@ export class Sim {
     const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
     if (a.dashT > 0) {
       a.dashT -= dt;
-      for (const o of this.actors) if (o !== a && o.state === 'stand' && this.dist(o.ctrl.position, c.position) < 1.25)
+      if (a.fdash) {
+        // forged dash: everyone you pass through gets the custom hit once
+        const fd = a.fdash;
+        for (const o of this.actors) if (o !== a && !fd.hit.has(o) && (o.state === 'stand' || o.state === 'rag') && !o.heldBy && this.dist(this.chestPos(o), c.position) < fd.f.radius + 0.4) { fd.hit.add(o); this.forgeHit(a, o, fd.f, c.position.x, c.position.z, fx, fz); }
+        if (a.dashT <= 0) a.fdash = null;
+      } else for (const o of this.actors) if (o !== a && o.state === 'stand' && this.dist(o.ctrl.position, c.position) < 1.25)
         this.knock(o, fx * 13, 5, fz * 13, a.id, 1.4, true);
     } else if (a.kickT > 0) {
       a.kickT -= dt;
@@ -386,6 +392,7 @@ export class Sim {
     if ((inp.pressed & B.TNT) && this.has(a, 'pockettnt') && a.cd.tnt <= 0 && !a.holding && this.objs.length < 58) this.pocketTnt(a);
     if ((inp.pressed & B.SHIELD) && this.has(a, 'shield') && a.cd.shield <= 0) { a.cd.shield = 13; a.shieldT = 3; const p = a.ctrl.position; this.fx('shield', p.x, p.y, p.z, a.id); }
     if ((inp.pressed & B.FREEZE) && this.has(a, 'freeze') && a.cd.freeze <= 0) this.freezeRay(a);
+    if ((inp.pressed & B.FORGE) && this.has(a, 'forge') && a.info.forge && a.cd.forge <= 0 && !a.holding) this.forgeUse(a);
     // leaf blower: hold to blow. Needs a little fuel to start, refills while you're not blowing
     const blowing = (inp.b & B.BLOW) && this.has(a, 'blower') && a.blowFuel > 0 && (a.blowOn || a.blowFuel > 0.4) && !a.chg;
     if (blowing) { a.blowOn = true; a.blowFuel -= dt; this.blowAt(a, dt); }
@@ -676,6 +683,129 @@ export class Sim {
     ob.armed = true; ob.fuse = 4.5; ob.thrower = a.id; ob.thrownT = this.t; ob.keep = true;
     this.grabObj(a, ob);
   }
+  // ---- Attack Forge: run a player's custom attack (see forge.js for how it's built and balanced)
+  forgePoint(a, range) {
+    const [dx, dy, dz] = this.aimDir(a), c = a.ctrl.position, ox = c.x, oy = c.y + 0.5, oz = c.z;
+    rf.set(ox, oy, oz); rt.set(ox + dx * range, oy + dy * range, oz + dz * range); ray.reset();
+    this.world.raycastClosest(rf, rt, { collisionFilterMask: G.STATIC, skipBackfaces: true }, ray);
+    let x, y, z;
+    if (ray.hasHit) { x = ray.hitPointWorld.x - dx * 0.3; y = ray.hitPointWorld.y; z = ray.hitPointWorld.z - dz * 0.3; }
+    else { const d = Math.min(range, 12); x = ox + dx * d; z = oz + dz * d; const g = this.groundAt(x, oy + 2, z, 12); y = g ?? c.y - CTRL_FOOT; }
+    // aim assist: land on whoever is closest to where you're aiming (bots: on their target)
+    let best = null, bd = 2.6;
+    for (const o of this.actors) {
+      if (o === a || (o.state !== 'stand' && o.state !== 'rag') || o.heldBy) continue;
+      const p = this.chestPos(o), vx = p.x - ox, vy = p.y - oy, vz = p.z - oz, t = vx * dx + vy * dy + vz * dz;
+      if (t < 1 || t > range) continue;
+      const off = a.bot ? (o === a.ai.target ? 0 : 99) : Math.hypot(vx - dx * t, vz - dz * t) - Math.min(1.5, t * 0.08);
+      if (off < bd) { bd = off; best = o; }
+    }
+    if (best) { const p = this.chestPos(best); x = p.x; z = p.z; const g = this.groundAt(x, p.y + 0.5, z, 6); y = g ?? p.y - 0.8; }
+    return [x, y, z];
+  }
+  forgeUse(a) {
+    const f = a.info.forge; a.cd.forge = f.cd;
+    const c = a.ctrl.position, yaw = a.bot ? a.yaw : a.input.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw), [dx, dy, dz] = this.aimDir(a);
+    const ox = c.x, oy = c.y + 0.4, oz = c.z, feet = c.y - CTRL_FOOT;
+    const dmg = f.power * (f.elem === 'earth' ? 3 : 1.8);
+    if (f.shape === 'ring') {
+      for (const o of this.actors) { if (o === a || (o.state !== 'stand' && o.state !== 'rag') || o.heldBy) continue; const p = this.chestPos(o); if (Math.hypot(p.x - ox, p.z - oz) < f.radius && Math.abs(p.y - oy) < 2.5) this.forgeHit(a, o, f, ox, oz, fx, fz); }
+      this.forgeObjs(a, f, ox, oy, oz, f.radius, fx, fz, null);
+      this.blastBreak(ox, oy, oz, f.radius, dmg, a.id, 0.4);
+      this.fx('forge', 'ring', a.id, ox, feet + 0.15, oz, ox, oy, oz, f.radius, f.color, f.elem);
+    } else if (f.shape === 'cone') {
+      for (const o of this.actors) {
+        if (o === a || (o.state !== 'stand' && o.state !== 'rag') || o.heldBy) continue;
+        const p = this.chestPos(o), ex = p.x - ox, ez = p.z - oz, hd = Math.hypot(ex, ez);
+        if (hd < f.radius && Math.abs(p.y - oy) < 2.5 && (hd < 0.6 || (ex * fx + ez * fz) / hd > 0.55)) this.forgeHit(a, o, f, ox, oz, fx, fz);
+      }
+      this.forgeObjs(a, f, ox, oy, oz, f.radius, fx, fz, 0.55);
+      this.blastBreak(ox + fx * f.radius * 0.5, oy, oz + fz * f.radius * 0.5, f.radius * 0.5, dmg, a.id, 0.4);
+      this.fx('forge', 'cone', a.id, ox, oy, oz, ox + fx * f.radius, oy, oz + fz * f.radius, f.radius, f.color, f.elem);
+    } else if (f.shape === 'beam') {
+      // a piercing beam: hits everyone along the line until it meets a wall
+      rf.set(ox, oy, oz); rt.set(ox + dx * f.range, oy + dy * f.range, oz + dz * f.range); ray.reset();
+      this.world.raycastClosest(rf, rt, { collisionFilterMask: G.STATIC, skipBackfaces: true }, ray);
+      const L = ray.hasHit ? ray.distance : f.range;
+      for (const o of this.actors) {
+        if (o === a || (o.state !== 'stand' && o.state !== 'rag') || o.heldBy) continue;
+        const p = this.chestPos(o), vx = p.x - ox, vy = p.y - oy, vz = p.z - oz, t = vx * dx + vy * dy + vz * dz;
+        if (t > 0.3 && t < L && Math.hypot(vx - dx * t, vy - dy * t, vz - dz * t) < f.radius) this.forgeHit(a, o, f, ox, oz, dx, dz);
+      }
+      const ex = ox + dx * L, ey = oy + dy * L, ez = oz + dz * L;
+      this.blastBreak(ex, ey, ez, 1.6, dmg, a.id, 0.4);
+      this.fx('forge', 'beam', a.id, ox, oy, oz, ex, ey, ez, f.radius, f.color, f.elem);
+    } else if (f.shape === 'strike') {
+      const [x, y, z] = this.forgePoint(a, f.range);
+      this.forgeQ.push({ t: this.t + 0.65, a, f, x, y, z });
+      this.fx('forgewarn', x, y + 0.1, z, f.radius, f.color);
+    } else if (f.shape === 'dash') {
+      a.dashT = f.range / 24; a.fdash = { f, hit: new Set() }; a.slideT = 0; a.yaw = yaw;
+      a.ctrl.velocity.set(fx * 24, Math.max(a.ctrl.velocity.y, 3), fz * 24);
+      this.fx('forge', 'dash', a.id, ox, oy, oz, ox + fx * f.range, oy, oz + fz * f.range, f.radius, f.color, f.elem);
+    } else if (f.shape === 'vortex') {
+      const [x, y, z] = this.forgePoint(a, f.range);
+      this.zones.push({ a, f, x, y, z, end: this.t + 2.5 });
+      this.fx('forgezone', x, y, z, f.radius, 2.5, f.color, a.id);
+    }
+  }
+  forgeUpdate(dt) {
+    for (let i = this.forgeQ.length - 1; i >= 0; i--) {
+      const q = this.forgeQ[i]; if (this.t < q.t) continue;
+      this.forgeQ.splice(i, 1);
+      const { a, f, x, y, z } = q;
+      for (const o of this.actors) { if (o === a || (o.state !== 'stand' && o.state !== 'rag') || o.heldBy) continue; const p = this.chestPos(o); if (Math.hypot(p.x - x, p.z - z) < f.radius && p.y > y - 2 && p.y < y + 4) this.forgeHit(a, o, f, x, z, 0, 1); }
+      this.forgeObjs(a, f, x, y + 0.5, z, f.radius, 0, 1, null);
+      this.blastBreak(x, y + 0.3, z, f.radius, f.power * (f.elem === 'earth' ? 3.5 : 2.2), a.id, 0.5);
+      this.fx('forge', 'strike', a.id, x, y, z, x, y + 8, z, f.radius, f.color, f.elem);
+    }
+    for (let i = this.zones.length - 1; i >= 0; i--) {
+      const zn = this.zones[i], { a, f, x, y, z } = zn;
+      const done = this.t >= zn.end;
+      for (const o of this.actors) {
+        if (o === a || (o.state !== 'stand' && o.state !== 'rag') || o.heldBy) continue;
+        const p = this.chestPos(o), ex = x - p.x, ez = z - p.z, d = Math.hypot(ex, ez);
+        if (d > f.radius || p.y < y - 2 || p.y > y + 5) continue;
+        if (done) { this.forgeHit(a, o, f, x, z, 0, 1); continue; }
+        // while it lasts: drag everyone toward the middle and swirl them
+        const k = (1 - d / f.radius * 0.5) * (o.shieldT > 0 ? 0.3 : 1), nx = d > 0.1 ? ex / d : 0, nz = d > 0.1 ? ez / d : 0;
+        if (o.state === 'stand') { o.blowX += (nx * 7 - nz * 3) * k; o.blowZ += (nz * 7 + nx * 3) * k; }
+        else for (const q of o.parts) { q.velocity.x += (nx * 14 - nz * 6) * k * dt; q.velocity.z += (nz * 14 + nx * 6) * k * dt; q.velocity.y += 8 * k * dt; }
+        if (o.prot <= 0) o.lastHit = { by: a.id, t: this.t };
+      }
+      if (done) { this.zones.splice(i, 1); this.forgeObjs(a, f, x, y + 0.5, z, f.radius, 0, 1, null); this.blastBreak(x, y + 0.5, z, f.radius, f.power * 1.5, a.id, 0.4); this.fx('forge', 'ring', a.id, x, y + 0.15, z, x, y, z, f.radius, f.color, f.elem); }
+    }
+  }
+  // one custom hit on one person: direction from the effect, extras from the element
+  forgeHit(a, o, f, ox, oz, dx, dz) {
+    const P = f.power * (1 + 0.1 * this.up(a, 'str')) * (a.rageT > 0 ? 1.15 : 1) * (a.bot ? (BOT_LEVELS[this.host.botLevel] || BOT_LEVELS.normal).power : 1);
+    const p = this.chestPos(o);
+    let hx = p.x - ox, hz = p.z - oz; const hl = Math.hypot(hx, hz);
+    if (hl < 0.3) { hx = dx; hz = dz; } else { hx /= hl; hz /= hl; }
+    let vx, vy, vz;
+    if (f.eff === 'pull') { const sp = Math.min(P * 0.8, 3 + hl * 2.2); vx = -hx * sp; vy = 6.5; vz = -hz * sp; }
+    else if (f.eff === 'launch') { vx = hx * P * 0.3; vy = P * 1.02; vz = hz * P * 0.3; }
+    else if (f.eff === 'spin') { vx = (-hz * 0.8 + hx * 0.35) * P; vy = 7.5; vz = (hx * 0.8 + hz * 0.35) * P; }
+    else { vx = hx * P; vy = 5 + P * 0.22; vz = hz * P; }
+    this.knock(o, vx, vy, vz, a.id, f.stun, true);
+    if (o.state === 'rag' && !(o.shieldT > 0)) {
+      if (f.elem === 'fire') o.fire = 2.5;
+      if (f.elem === 'ice') o.frozen = Math.max(o.frozen, 1.1);
+      if (f.eff === 'spin') for (const q of o.parts) q.angularVelocity.set(0, 14, 0);
+      if (f.elem === 'silly' && this.objs.length < 56 && this.rng() < 0.6) { const b = this.spawnObj(this.rng() < 0.5 ? 'banana' : 'duck', p.x, p.y + 1.5, p.z, 0, 3, 0, { life: 12 }); b.thrower = a.id; b.thrownT = this.t; }
+    }
+    this.fx('forgehit', p.x, p.y, p.z, f.color, f.elem);
+  }
+  forgeObjs(a, f, x, y, z, r, fx, fz, cone) {
+    for (const ob of this.objs) {
+      if (ob.heldBy || ob.dead) continue;
+      const p = ob.body.position, ex = p.x - x, ez = p.z - z, d = Math.hypot(ex, ez);
+      if (d > r || Math.abs(p.y - y) > 3 || (cone != null && d > 0.6 && (ex * fx + ez * fz) / d < cone)) continue;
+      const mf = clamp(Math.sqrt(12 / OBJ[ob.type].mass), 0.3, 1.5), nx = d > 0.1 ? ex / d : fx, nz = d > 0.1 ? ez / d : fz, s = f.eff === 'pull' ? -0.6 : 1;
+      ob.body.velocity.set(ob.body.velocity.x + nx * f.power * mf * s, ob.body.velocity.y + (f.eff === 'launch' ? 14 : 6) * mf, ob.body.velocity.z + nz * f.power * mf * s);
+      ob.body.wakeUp(); ob.thrower = a.id; ob.thrownT = this.t; ob.armed = true;
+    }
+  }
   // freeze ray: whoever you aim at turns to ice for a moment
   freezeRay(a) {
     a.cd.freeze = 7;
@@ -787,7 +917,7 @@ export class Sim {
   ragdollify(o, vx, vy, vz, stun) {
     if (o.state !== 'stand') return;
     if (o.holding) this.release(o, 0, true);
-    o.chg = null; o.kickT = 0; o.dashT = 0; o.poundT = 0; o.slideT = 0; o.hang = null; o.climbT = 0;
+    o.chg = null; o.kickT = 0; o.dashT = 0; o.fdash = null; o.poundT = 0; o.slideT = 0; o.hang = null; o.climbT = 0;
     const cv = o.ctrl.velocity;
     for (let i = 0; i < NP; i++) {
       const p = o.parts[i];

@@ -17,7 +17,7 @@ export const F = {
 export const CHG_KIND = { throw: 0, push: 1, kick: 2, clap: 3 };
 
 // input buttons
-export const B = { JUMP: 1, GRAB: 2, ACT: 4, DASH: 8, KICK: 16, CLAP: 32, POUND: 64, HOOK: 128, UPPER: 256, BLINK: 512, TNT: 1024, SHIELD: 2048, JET: 4096, FREEZE: 8192, BLOW: 16384 };
+export const B = { JUMP: 1, GRAB: 2, ACT: 4, DASH: 8, KICK: 16, CLAP: 32, POUND: 64, HOOK: 128, UPPER: 256, BLINK: 512, TNT: 1024, SHIELD: 2048, JET: 4096, FREEZE: 8192, BLOW: 16384, FORGE: 32768 };
 
 export const COLORS = ['#ff4757', '#ff9f1a', '#ffd32a', '#7bed9f', '#2ed573', '#1e90ff', '#70a1ff',
   '#a55eea', '#ff6bcb', '#f8f8f8', '#57606f', '#e17055', '#00cec9', '#fd79a8'];
@@ -62,6 +62,7 @@ export const MOVES = {
   blower: { name: 'Leaf Blower', icon: '🍃', key: 'L (hold)', cost: 350, desc: 'Hold to blast a gale in front of you that pushes people and objects away' },
   rubber: { name: 'Rubber Body', icon: '🏀', key: 'passive', cost: 300, desc: 'You bounce off walls and floors instead of going splat, and big drops don\'t knock you over' },
   cactus: { name: 'Cactus Skin', icon: '🌵', key: 'passive', cost: 300, desc: 'Prickly! Anyone holding you drops you after 1.4 s and stumbles back' },
+  forge: { name: 'Attack Forge', icon: '⭐', key: 'U', cost: 5000, desc: 'Describe your own attack and the game builds it: a fire tornado, a laser beam, a meteor strike… Strong but balanced. Re-forge any time for $300' },
   revenge: { name: 'Revenge', icon: '😤', key: 'passive', cost: 350, desc: 'Getting knocked down makes you angry: 4 s of extra speed and much stronger throws and pushes' },
 };
 

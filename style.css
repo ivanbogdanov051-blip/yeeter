@@ -192,7 +192,7 @@ input#code { text-transform: uppercase; letter-spacing: 4px; flex: 1; min-width:
 #stick { position: fixed; width: 110px; height: 110px; margin: -55px 0 0 -55px; border-radius: 50%; background: rgba(255,255,255,.1); border: 2px solid rgba(255,255,255,.25); z-index: 6; display: none; pointer-events: none; }
 #stick.on { display: block; }
 #stick i { position: absolute; left: 50%; top: 50%; width: 48px; height: 48px; margin: -24px; border-radius: 50%; background: rgba(255,255,255,.5); }
-.tbtns { position: fixed; right: max(14px, var(--safe-r)); bottom: max(16px, var(--safe-b)); z-index: 7; display: grid; grid-template-columns: repeat(6, 62px); grid-template-rows: repeat(3, 62px); gap: 10px; grid-template-areas: "sp10 sp8 sp4 sp7 sp1 sp2" "sp11 sp9 sp5 grab act sp3" ". . sp6 slide jump jump"; pointer-events: none; }
+.tbtns { position: fixed; right: max(14px, var(--safe-r)); bottom: max(16px, var(--safe-b)); z-index: 7; display: grid; grid-template-columns: repeat(6, 62px); grid-template-rows: repeat(3, 62px); gap: 10px; grid-template-areas: "sp10 sp8 sp4 sp7 sp1 sp2" "sp11 sp9 sp5 grab act sp3" "sp12 . sp6 slide jump jump"; pointer-events: none; }
 .tbtns .tb { pointer-events: auto; }
 .tb { border: 0; border-radius: 50%; background: rgba(255,255,255,.16); font-size: 26px; color: #fff; touch-action: none; width: 62px; height: 62px; border: 2px solid rgba(255,255,255,.18); }
 .tb.down { transform: scale(.92); background: rgba(255,255,255,.32); }
@@ -205,7 +205,14 @@ input#code { text-transform: uppercase; letter-spacing: 4px; flex: 1; min-width:
 .tb.sp.on { display: block; }
 .tb[data-move=dash] { grid-area: sp1; } .tb[data-move=kick] { grid-area: sp2; } .tb[data-move=clap] { grid-area: sp3; }
 .tb[data-move=hook] { grid-area: sp4; } .tb[data-move=upper] { grid-area: sp5; } .tb[data-move=blink] { grid-area: sp6; } .tb[data-move=pockettnt] { grid-area: sp7; }
-.tb[data-move=shield] { grid-area: sp8; } .tb[data-move=jet] { grid-area: sp9; } .tb[data-move=freeze] { grid-area: sp10; } .tb[data-move=blower] { grid-area: sp11; }
+.tb[data-move=shield] { grid-area: sp8; } .tb[data-move=jet] { grid-area: sp9; } .tb[data-move=freeze] { grid-area: sp10; } .tb[data-move=blower] { grid-area: sp11; } .tb[data-move=forge] { grid-area: sp12; background: rgba(255,210,63,.35); }
+/* attack forge */
+.forge textarea { width: 100%; min-height: 54px; resize: vertical; border-radius: 10px; border: 2px solid rgba(255,255,255,.18); background: rgba(0,0,0,.25); color: #fff; padding: 8px; font: inherit; font-size: 14px; margin-top: 6px; }
+.forge .fprev { margin-top: 6px; padding: 8px 10px; border-radius: 10px; background: rgba(255,210,63,.1); border: 1px solid rgba(255,210,63,.3); font-size: 13px; }
+.forge .fprev b { font-size: 15px; display: block; margin-bottom: 2px; }
+.forge .fprev span { display: block; color: var(--dim); }
+.forge .fideas { font-size: 12px; color: var(--dim); margin-top: 4px; }
+.forge .fideas button { background: rgba(255,255,255,.08); border: 0; border-radius: 8px; padding: 3px 7px; margin: 2px; color: #fff; cursor: pointer; font-size: 12px; }
 @media (max-width: 760px) { .tbtns { grid-template-columns: repeat(6, 54px); grid-template-rows: repeat(3, 54px); gap: 6px; } .tbtns .tb:not(.sp) { width: 54px; height: 54px; } .tb.jump { width: 100% !important; } .tb.sp { width: 46px; height: 46px; margin: 4px; } }
 /* accessory picker */
 .style { display: flex; flex-direction: column; gap: 8px; }

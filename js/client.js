@@ -99,6 +99,7 @@ export class Client {
     this.lastSend = 0; this.lastInput = '';
     this.markers = [];
     this.crumbling = new Map(); this.falling = [];
+    this.zones = [];
     this.t = 0;
     app.input.onSpectate = () => { if (this.spectating) this.nextSpectate(); };
   }
@@ -140,7 +141,7 @@ export class Client {
     this.markers = [];
     this.fx.clear(); this.fxq.length = 0; this.snaps.length = 0; this.off = null;
     this.mapId = mapId; this.mode = mode; this.isLobby = lobby;
-    this.crumbling.clear(); this.falling.length = 0; this.hudSeen = false;
+    this.crumbling.clear(); this.falling.length = 0; this.hudSeen = false; this.zones = [];
     this.def = MAPS[mapId];
     this.B = new Builder(null, this.scene, this.engine.q.low);
     this.inst = buildMap(mapId, this.B, { mode, rng: mulberry(1) });
@@ -233,6 +234,7 @@ export class Client {
     if (b.ms.length) { const ms = new Array(b.ms.length); for (let i = 0; i < ms.length; i++) ms[i] = a.ms.length === b.ms.length ? a.ms[i] + (b.ms[i] - a.ms[i]) * al : b.ms[i]; this.inst.apply(ms); }
     this.inst.frame(dt, this.hud ? this.hud.pt : this.t, this);
     if (this.crumbling.size || this.falling.length) this.animMap(dt);
+    if (this.zones.length) this.animZones(dt);
     // players
     this.cur = new Map();
     const seen = new Set();
@@ -331,6 +333,30 @@ export class Client {
     this.extraFx(v, st, dt, hs, ground, mine);
     // first person: hide own head
     if (mine) v.meshes[2].visible = this.fpB < 0.5;
+  }
+  // forged vortexes: a swirl of the element's colour until they burst
+  animZones(dt) {
+    for (let i = this.zones.length - 1; i >= 0; i--) {
+      const z = this.zones[i]; z.t += dt;
+      if (z.t > z.dur) { this.zones.splice(i, 1); continue; }
+      for (let k = 0; k < 4; k++) {
+        const a = z.t * 7 + k * 1.57 + Math.random() * 0.4, r = z.r * (0.25 + Math.random() * 0.75), h = Math.random() * 3.5;
+        this.fx.norm.add(z.x + Math.cos(a) * r, z.y + h, z.z + Math.sin(a) * r, -Math.sin(a) * 6 - Math.cos(a) * 2, 1.5, Math.cos(a) * 6 - Math.sin(a) * 2, 0.5, 0.25, 0.5, z.c, 0, 1, 0.6);
+      }
+      if (Math.random() < 0.15) this.fx.ring(z.x, z.y + 0.1, z.z, z.r, z.col, 0.4, 0.5);
+    }
+  }
+  forgeFlavor(x, y, z, elem, col, n = 1) {
+    const fx = this.fx;
+    if (elem === 'fire') for (let i = 0; i < 2 * n; i++) fx.fire(x + (Math.random() - 0.5) * n, y, z + (Math.random() - 0.5) * n, 1.2);
+    else if (elem === 'ice') fx.chunks(x, y, z, 4 * n, ['#e6f7ff', '#bfe6fb'], 4, 0.15);
+    else if (elem === 'lightning') fx.sparks(x, y, z, 10 * n, '#ffffff', 9, 0.2, 0.1, 0);
+    else if (elem === 'poison') fx.puff(x, y, z, 5 * n, '#8ee34b', 0.4 * n, 1.2, 1, 0.3, 1, 0.5, 0.5);
+    else if (elem === 'earth') fx.chunks(x, y, z, 6 * n, ['#8d8277', '#c08a4e'], 6, 0.2);
+    else if (elem === 'water') fx.splash(x, y, z, 0.6 * n);
+    else if (elem === 'gravity') fx.sparks(x, y, z, 8 * n, '#d6b8ff', 2, 0.8, 0.14, 4);
+    else if (elem === 'silly') fx.confetti(x, y, z, 12 * n);
+    else fx.sparks(x, y, z, 8 * n, col, 4, 0.5, 0.16, 0);
   }
   // shop-ability visuals, mode markers and accessories
   extraFx(v, st, dt, hs, ground, mine) {
@@ -670,6 +696,20 @@ export class Client {
         sfx.play('crack', [x2, y2, z2], 0.7); sfx.play('dash', [x1, y1, z1], 0.4);
         break;
       }
+      case 'forge': {
+        const [, shape, who, x, y, z, x2, y2, z2, r, col, elem] = e, c = new THREE.Color(col), nm = this.players.get(who)?.forge?.name;
+        if (shape === 'ring') { fx.ring(x, y, z, r, col, 0.5); fx.ring(x, y + 0.5, z, r * 0.7, '#ffffff', 0.35); fx.sparks(x, y + 0.4, z, 36, col, r * 1.6, 0.5, 0.2, 0); fx.dust(x, y, z, 14, r * 0.4); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28; this.forgeFlavor(x + Math.cos(a) * r * 0.7, y + 0.3, z + Math.sin(a) * r * 0.7, elem, col); } sfx.play('clap', [x, y, z]); }
+        else if (shape === 'cone') { const dx = (x2 - x) / r, dz = (z2 - z) / r; for (let i = 0; i < 46; i++) { const a = (Math.random() - 0.5) * 1.1, cs = Math.cos(a), sn = Math.sin(a), sp = r * (1.5 + Math.random() * 1.5); fx.norm.add(x + dx * 0.5, y, z + dz * 0.5, (dx * cs - dz * sn) * sp, (Math.random() - 0.4) * 2, (dz * cs + dx * sn) * sp, 0.4, 0.3, 0.8, c, 0, 2, 0.7); } this.forgeFlavor(x2, y2, z2, elem, col, 1.5); sfx.play('push', [x, y, z], 1.2); }
+        else if (shape === 'beam') { const n = 30; for (let i = 0; i <= n; i++) { const tt = i / n; fx.trail(x + (x2 - x) * tt, y + (y2 - y) * tt, z + (z2 - z) * tt, col, 0.5, 0.35); fx.trail(x + (x2 - x) * tt, y + (y2 - y) * tt, z + (z2 - z) * tt, '#ffffff', 0.22, 0.25); } fx.flashAt(x2, y2, z2, 4); this.forgeFlavor(x2, y2, z2, elem, col, 1.5); sfx.play('dash', [x, y, z], 1); sfx.play('crack', [x2, y2, z2], 0.6); }
+        else if (shape === 'strike') { for (let i = 0; i < 16; i++) fx.trail(x, y + i * 0.6, z, col, 0.7, 0.4); fx.explosion(x, y + 0.3, z, r * 0.8, elem === 'fire' ? 1 : elem === 'earth' ? 2 : 0); fx.ring(x, y + 0.1, z, r * 1.2, col, 0.6); this.forgeFlavor(x, y + 0.5, z, elem, col, 2); sfx.play('boom', [x, y, z], 1); if (this.near(x, y, z, 20)) this.shake = Math.max(this.shake, 0.5); }
+        else if (shape === 'dash') { const n = 14; for (let i = 0; i <= n; i++) { const tt = i / n; fx.trail(x + (x2 - x) * tt, y, z + (z2 - z) * tt, col, 0.6, 0.5); } this.forgeFlavor(x, y, z, elem, col); sfx.play('dash', [x, y, z], 1.2); }
+        if (nm && shape !== 'strike') this.text(nm.toUpperCase() + '!', x, y + 1.4, z, 'big hot');
+        else if (nm) this.text(nm.toUpperCase() + '!', x, y + 2, z, 'big hot');
+        break;
+      }
+      case 'forgewarn': { const [, x, y, z, r, col] = e; fx.ring(x, y, z, r, col, 0.65, 0.9); fx.ring(x, y, z, r * 0.5, '#ffffff', 0.65, 0.6); fx.sparks(x, y + 6, z, 12, col, 2, 0.6, 0.2, -12); sfx.play('whistle', [x, y, z], 0.7); break; }
+      case 'forgezone': { const [, x, y, z, r, dur, col, who] = e; this.zones.push({ x, y, z, r, dur, t: 0, col, c: new THREE.Color(col) }); const nm = this.players.get(who)?.forge?.name; if (nm) this.text(nm.toUpperCase() + '!', x, y + 2, z, 'big hot'); sfx.play('rumble', [x, y, z], 0.6); break; }
+      case 'forgehit': { const [, x, y, z, col, elem] = e; fx.sparks(x, y, z, 10, col, 4, 0.4, 0.16, -4); this.forgeFlavor(x, y, z, elem, col); sfx.play('hit', [x, y, z], 0.8); break; }
       case 'zgrab': fx.puff(e[1], e[2], e[3], 6, '#8fd65a', 0.3, 1.5, 0.6, 0.2, 0.6, 0.5, 0.5); this.text('NOM!', e[1], e[2] + 0.8, e[3], 'hot'); if (e[4] === this.myId) ui.pop('🧟 A ZOMBIE GOT YOU! MASH TO ESCAPE!', 'bad'); break;
       case 'jet': fx.puff(e[1], e[2], e[3], 1, '#cccccc', 0.15, 1, 0.5, 0.2, 0.6, -0.5, 0.4); if (Math.random() < 0.5) sfx.play('dash', P(1), 0.2); break;
       case 'ouch': fx.sparks(e[1], e[2], e[3], 14, '#7bed9f', 4, 0.35, 0.14); sfx.play('bonk', P(1)); this.text('OUCH! PRICKLY!', e[1], e[2] + 0.9, e[3], 'hot'); break;

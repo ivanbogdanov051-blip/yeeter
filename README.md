@@ -33,6 +33,16 @@ The host picks one (or Random): **Free For All**, **King of the Hill**, **Race**
 - **🎯 Bounty Brawl:** everyone respawns. Knocking someone off scores 1 point, the leader carries a bounty worth 3, and falling off on your own costs 1. First to 15, or the most points when time runs out.
 - **🧟 Infection:** one or two players start as zombies. A zombie that holds a human for 1.3 s turns them, so mash Space to break free, or have a friend knock the zombie off you. Falling off also turns you. Humans who survive the 2 minutes win.
 
+## Attack Forge ($5000)
+Buy it in the shop and describe your own attack, for example "a giant fire tornado that sucks people in", "laser beam of lightning" or "meteor strike from the sky". The shop shows exactly what you'll get before you pay. Use it with **U**, or the ⭐ button on phones. Re-forging costs $300.
+
+The game builds the attack itself. There's no AI service and no internet needed, and it costs nothing to run. It reads keywords from your description to pick:
+- **a shape:** a burst around you, a cone, a long beam, a strike where you aim, a dash, or a lingering vortex.
+- **an element:** fire, ice, lightning, wind, gravity, water, earth, poison, light or silly.
+- **an effect:** blast away, pull in, launch up or spin.
+
+The numbers come from a fixed budget, so a forged attack is a bit stronger than the best shop moves but never broken. Words like "huge", "fast" or "super strong" trade one stat for another. For example, stronger hits mean a longer cooldown.
+
 ## Your look
 Pick a hat, face, back item and aura in the main menu, or anytime from the **Style** tab. They are only cosmetic. Items marked ✦ are animated: a spinning propeller cap, a bobbing halo, floppy bunny ears, a springy antenna, a flame head, a scanning robo visor, googly eyes, a flapping cape, angel wings, a wagging dragon tail, a floating balloon, and sparkle, love, rainbow, bubble or storm-cloud auras.
 
@@ -49,6 +59,7 @@ Pick a hat, face, back item and aura in the main menu, or anytime from the **Sty
 | Dash / Kick / Clap / Ground-pound | Shift / F / Q / C in the air (after buying) | buttons appear |
 | Grapple hook / Uppercut / Blink / Pocket TNT | G / X / Z / T (after buying) | buttons appear |
 | Bubble Shield / Jetpack / Freeze Ray / Leaf Blower | H / hold J / K / hold L (after buying) | buttons appear |
+| Your forged attack | U | ⭐ button |
 | 1st / 3rd person | V | 👁 |
 | Shop & vote | Tab | ☰ |
 

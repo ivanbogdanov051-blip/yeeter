@@ -33,6 +33,8 @@ function detour(sim, a, dx, dz, c) {
   }
   const l = Math.max(0.1, Math.hypot(cx, cz)); return [cx / l, cz / l];
 }
+// how close a bot wants to be before using its forged attack
+function forgeReach(f) { return f.shape === 'ring' ? f.radius * 0.8 : f.shape === 'cone' ? f.radius * 0.8 : f.shape === 'dash' ? f.range * 0.7 : Math.min(f.range, 14); }
 function press(ai, m, dur, delay = 0) { ai.btn.push({ m, from: ai.clock + delay, until: ai.clock + delay + dur }); }
 const rr = (a, b) => a + Math.random() * (b - a);
 
@@ -217,6 +219,8 @@ export function botThink(sim, a, dt) {
         ai.nextAct = ai.clock + 1.5;
         if (sim.has(a, 'hook') && a.cd.hook <= 0 && (!sim.has(a, 'pockettnt') || R() < 0.5)) { inp.yaw = Math.atan2(q.x - p.x, q.z - p.z); a.yaw = inp.yaw; press(ai, B.HOOK, 0.05); }
         else press(ai, B.TNT, 0.05);
+      } else if (sim.has(a, 'forge') && a.info.forge && a.cd.forge <= 0 && R() < 0.03 * aggro && dd < forgeReach(a.info.forge)) {
+        ai.nextAct = ai.clock + 1.2; inp.yaw = Math.atan2(q.x - p.x, q.z - p.z); a.yaw = inp.yaw; press(ai, B.FORGE, 0.05);
       } else if (dd > 4 && dd < 15 && R() < 0.01 * aggro && sim.has(a, 'freeze') && a.cd.freeze <= 0) {
         ai.nextAct = ai.clock + 1.2; inp.yaw = Math.atan2(q.x - p.x, q.z - p.z); a.yaw = inp.yaw; press(ai, B.FREEZE, 0.05);
       } else if (dd > 2 && dd < 6.5 && R() < 0.008 * aggro && sim.has(a, 'blower') && a.blowFuel > 1) {

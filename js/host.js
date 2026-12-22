@@ -3,6 +3,7 @@ import { Sim } from './sim.js';
 import { VOTE_MAPS } from './maps.js';
 import { TICK, SNAP_EVERY, MAX_PLAYERS, START_MONEY, PLACE_MONEY, KO_MONEY, UPGRADES, MOVES, MODES, UP_MAX,
   COLORS, BOT_NAMES, upCost, power, cleanAcc, randomAcc } from './config.js';
+import { forgeAttack, cleanForgeText, FORGE_COST, REFORGE_COST, BOT_FORGE } from './forge.js';
 
 export class Server {
   constructor(code) {
@@ -82,7 +83,7 @@ export class Server {
         if (m.kind === 'map' && VOTE_MAPS.includes(m.v)) p.vMap = m.v;
         if (m.kind === 'mode' && MODES[m.v]) p.vMode = m.v;
         this.dirty = true; break;
-      case 'buy': this.buy(p, m.item); break;
+      case 'buy': this.buy(p, m.item, m.text); break;
       case 'start': if (this.isHost(id) && this.phase === 'lobby') this.startRound(); break;
       case 'bots':
         if (!this.isHost(id)) break;
@@ -97,8 +98,19 @@ export class Server {
     }
   }
   isHost(id) { return this.links.get(id) && !this.links.get(id).remote; }
-  buy(p, item) {
+  buy(p, item, text) {
     if (this.phase === 'round' && !this.sim.lobby) return;
+    if (item === 'forge') {
+      // the Attack Forge: the player's description becomes their own attack (re-forging is cheap)
+      const t = cleanForgeText(p.bot ? BOT_FORGE[Math.floor(Math.random() * BOT_FORGE.length)] : text);
+      if (t.length < 2) return;
+      const own = p.moves.includes('forge'), c = own ? REFORGE_COST : FORGE_COST;
+      if (p.money < c) return;
+      p.money -= c; p.spent += own ? 0 : c; p.forge = forgeAttack(t);
+      if (!own) p.moves.push('forge');
+      this.fx(['buy', p.id, item]); this.dirty = true;
+      return;
+    }
     if (UPGRADES[item]) {
       const lv = p.up[item] || 0, c = upCost(lv);
       if (lv >= UP_MAX || p.money < c) return;
@@ -194,7 +206,7 @@ export class Server {
   lobbyMsg() {
     return {
       t: 'lobby', phase: this.phase, code: this.code, auto: this.auto, round: this.round, botLevel: this.botLevel, mode: this.mode, chaos: this.chaos,
-      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, acc: p.acc, bot: p.bot, money: p.money, up: p.up, moves: p.moves, wins: p.wins, kos: p.kos, power: power(p), vMap: p.vMap, vMode: p.vMode, host: this.isHost(p.id) })),
+      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, acc: p.acc, forge: p.forge || null, bot: p.bot, money: p.money, up: p.up, moves: p.moves, wins: p.wins, kos: p.kos, power: power(p), vMap: p.vMap, vMode: p.vMode, host: this.isHost(p.id) })),
     };
   }
   // ------------------------------------------------ loop

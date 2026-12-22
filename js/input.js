@@ -36,7 +36,7 @@ export class Input {
   }
   clampPitch() { this.pitch = Math.max(-1.35, Math.min(1.2, this.pitch)); }
   key(e, down) {
-    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
+    if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT' || e.target.tagName === 'TEXTAREA')) return;
     const k = e.code;
     if (down) {
       if (k === 'KeyV') this.onToggleView?.();
@@ -66,6 +66,7 @@ export class Input {
     if (K.has('KeyJ')) b |= B.JET;
     if (K.has('KeyK')) b |= B.FREEZE;
     if (K.has('KeyL')) b |= B.BLOW;
+    if (K.has('KeyU')) b |= B.FORGE;
     return b;
   }
   // returns world-space move vector
