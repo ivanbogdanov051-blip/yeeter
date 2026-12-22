@@ -3,6 +3,8 @@
 // element(s), effect, weapon, amounts and extras, then balances the numbers on a fixed budget so a custom attack is
 // strong and flashy but never broken. The same text always gives the same attack, so the shop preview matches.
 
+import { PART_SRC } from './parts.js';
+
 export const FORGE_MAX = 120, FORGE_SLOTS = 5, SELL_BACK = 0.6;
 // how strong you buy it: more power for a little more wait, at a higher price
 export const FORGE_TIERS = [
@@ -195,6 +197,47 @@ export const FORGE_ADDONS = [
 ];
 export const FORGE_GROUPS = [['type', 'Type'], ['weapon', 'Weapon'], ['power', 'Power'], ['onhit', 'On hit'], ['count', 'Amount'], ['trick', 'Trick'], ['pattern', 'Pattern'], ['anim', 'Move']];
 
+// ---------------------------------------------------------------- parts (js/parts.js)
+// the keyword each kind of part stands for: the forge reads the part as that word, then adds the part's own name,
+// colour, icon and trade-off on top
+const PART_INJ = {
+  weapon: { sword: 'sword', dagger: 'dagger', axe: 'axe', hammer: 'hammer', spear: 'spear', trident: 'trident', scythe: 'scythe', shuriken: 'shuriken', boomerang: 'boomerang', pan: 'skillet', bat: 'baseball bat', anchor: 'anchor', guitar: 'guitar' },
+  elem: { fire: 'fire', ice: 'ice', lightning: 'lightning', wind: 'wind', gravity: 'gravity', water: 'water', earth: 'earth', poison: 'poison', light: 'holy', nature: 'nature', sound: 'sound', steel: 'steel', silly: 'silly' },
+  shape: { ring: 'shockwave', cone: 'cone', beam: 'beam', strike: 'strike', dash: 'dash', vortex: 'vortex', projectile: 'projectile', orbit: 'satellite', trap: 'trap' },
+  anim: { spin: 'pirouette', flip: 'somersault', leap: 'pounce', punch: 'jab', cast: 'ritual', dance: 'boogie', stomp: 'stomp', point: 'finger', throw: 'pitch', swing: 'cleave', kick: 'roundhouse', roar: 'howl', float: 'hover' },
+  eff: { pull: 'yank', launch: 'erupt', spin: 'twirl', push: 'shove' },
+  pat: { rain: 'downpour', fan: 'spread', cross: 'cross', star: 'omni', spiral: 'helix', line: 'zigzag', surround: 'encircle' },
+  trick: { clone: 'doppel', decoy: 'hologram', combo: 'flurry' },
+  power: { homing: 'homing', boom: 'explosive', tele: 'teleport', chg: 'chargeable' },
+};
+// the part kinds, as the shop's parts browser shows them
+export const PART_CATS = [['weapon', 'Weapons', '⚔️'], ['elem', 'Effects', '✨'], ['shape', 'Attacks', '💥'], ['anim', 'Moves', '🤸'], ['eff', 'Knockback', '💨'], ['pat', 'Patterns', '🌀'], ['trick', 'Tricks', '🎭'], ['power', 'Powers', '🎯']];
+const PART_ICON = { shape: { ring: '💥', cone: '👊', beam: '🔦', strike: '☄️', dash: '💨', vortex: '🌀', projectile: '🔮', orbit: '🪐', trap: '🪤' }, eff: { pull: '🧲', launch: '🚀', spin: '💫', push: '💨' },
+  power: { homing: '🎯', boom: '💥', tele: '✨', chg: '🔋' } };
+// small trade-offs, so two parts of the same kind still play a bit differently (none is simply better)
+const TRAITS = ['', 'heavy', 'long', 'quick', 'stun'];
+const WPAL = ['#ff5e3a', '#3dd6ff', '#ffd23f', '#a66bff', '#3ddc97', '#ff6bcb', '#e8eef6', '#ff8a3a', '#7affc8', '#ff3b5a'];
+export const FORGE_PARTS = [];
+for (const cat in PART_SRC) for (const base in PART_SRC[cat]) for (const e of PART_SRC[cat][base].split(',')) {
+  const m = e.trim().match(/^([a-z0-9 ]+?)(?:@(\S+?))?(?:(#[0-9a-f]{6}))?(?:\+([a-z]+))?$/); if (!m) continue;
+  const w = m[1].trim(), extra = m[4] ? (PART_INJ.elem[m[4]] || m[4]) : '', h = hash(w);
+  const icon = m[2] || (cat === 'weapon' ? WEAPONS[base].icon : cat === 'elem' ? ELEMENTS[base].icon : cat === 'anim' ? ANIMS[base].icon : cat === 'pat' ? PATTERNS[base].icon : cat === 'trick' ? TRICKS[base].icon : PART_ICON[cat]?.[base] || '⭐');
+  FORGE_PARTS.push({ w, cat, base, label: w.replace(/\b[a-z]/g, c => c.toUpperCase()), icon, color: m[3] || (cat === 'weapon' ? WPAL[h % WPAL.length] : null),
+    inj: (PART_INJ[cat][base] + ' ' + extra).trim(), tr: TRAITS[h % TRAITS.length] });
+}
+const PART_ORDER = FORGE_PARTS.slice().sort((a, b) => b.w.length - a.w.length); // "laser sword" before "sword"
+// find the parts in a description and put their keywords in their place
+function readParts(t) {
+  const found = [];
+  for (const p of PART_ORDER) {
+    for (const v of [p.w, p.w + 's', p.w + 'es']) {
+      const i = t.indexOf(' ' + v + ' '); if (i < 0) continue;
+      t = t.slice(0, i) + ' ' + p.inj + ' ' + t.slice(i + v.length + 2); found.push([i, p]); break;
+    }
+  }
+  return [t, found.sort((a, b) => a[0] - b[0]).map(x => x[1])];
+}
+
 function hash(s) { let h = 2166136261; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); } return h >>> 0; }
 // keyword score of one table entry (earlier words in the text count a bit more)
 function score(words, t) { let s = 0; for (const w of words) { const i = t.indexOf(' ' + w); if (i >= 0) s += 2 - i * 0.02; } return s; }
@@ -237,7 +280,8 @@ function readAmounts(t) {
 }
 
 export function forgeAttack(text, lvl = 2) {
-  const raw = cleanForgeText(text); let [onhit, t] = readOnHit(' ' + raw.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ');
+  const raw = cleanForgeText(text), [t0, parts] = readParts(' ' + raw.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() + ' ');
+  let [onhit, t] = readOnHit(t0);
   const tier = clampN(Math.round(+lvl) || 2, 1, 4);
   const chg = has(t, CHG_WORDS) ? 'on' : null, tele = has(t, TELE_WORDS) ? 'on' : null, passive = has(t, PASSIVE_WORDS) ? 'on' : null;
   for (const w of [...CHG_WORDS, ...TELE_WORDS, 'passive']) t = t.split(' ' + w).join(' ');
@@ -294,6 +338,13 @@ export function forgeAttack(text, lvl = 2) {
     if (el === 'ice') stun += 0.3 * k;
   };
   perk(elem, 1); for (const x of elems) perk(x, 0.5);
+  // each part's own trade-off (the first three count)
+  for (const p of parts.slice(0, 3)) {
+    if (p.tr === 'heavy') { power *= 1.07; cd *= 1.08; } else if (p.tr === 'long') { radius *= 1.08; range *= 1.1; power *= 0.95; }
+    else if (p.tr === 'quick') { cd *= 0.92; power *= 0.94; } else if (p.tr === 'stun') { stun += 0.3; power *= 0.96; }
+  }
+  // the parts that give the attack its look: its weapon, its element, and any other part with a colour or icon of its own
+  const wp = parts.find(p => p.cat === 'weapon' && p.base === weapon), ep = parts.find(p => p.cat === 'elem' && p.base === elem), op = parts.find(p => p.cat !== 'weapon' && p.cat !== 'elem');
   if (W) { power *= W.m[0]; if (shape === 'cone') radius *= W.m[1]; else range *= W.m[1]; cd *= W.m[2]; }
   // the balancing budget: bigger, harder hits wait longer. A custom attack lands a bit above the best shop moves.
   power = Math.min(20, Math.max(10, power)); radius = Math.min(6.8, Math.max(1.1, radius)); range = Math.min(24, range);
@@ -327,12 +378,14 @@ export function forgeAttack(text, lvl = 2) {
   if (passive) cd = Math.max(3.5, cd * 0.8); // it goes off on a push, so it can't be spammed anyway
   const thrown = W && shape === 'projectile' ? 'on' : null;
   const out = {
-    text: raw, name: forgeName(raw, { elem, elems, shape, weapon, thrown, homing, boom, count, clones, onhit, tele, chg, passive, ke }), icon: W ? W.icon : E.icon, color: E.color, elem, elems, shape, eff,
+    text: raw, name: forgeName(raw, { elem, elems, shape, weapon, thrown, homing, boom, count, clones, onhit, tele, chg, passive, ke, wl: wp?.label, el: ep?.label, ol: parts.find(p => p.cat === 'shape')?.label }),
+    icon: wp?.icon || (W ? W.icon : ep?.icon || op?.icon || E.icon), color: ep?.color || (scored.length ? E.color : wp?.color || op?.color || ep?.color || E.color),
+    parts: parts.map(p => p.label), elem, elems, shape, eff,
     power: r1(power), radius: r1(radius), range: r1(range), cd: r1(cd), stun: r1(stun),
     trick, combo, clones, count, pattern, anim, animSet: !!animSet,
     weapon, thrown, homing, boom, ret: weapon === 'boomerang' && thrown ? 'on' : null, capped: amt.capped,
     chg, tele, passive, onhit, lvl: tier,
-    guessed: !(ke || ks || kf || trick || pattern || animSet || weapon || homing || boom || chg || tele || onhit),
+    guessed: !(parts.length || ke || ks || kf || trick || pattern || animSet || weapon || homing || boom || chg || tele || onhit),
   };
   out.price = forgePrice(out);
   return out;
@@ -361,8 +414,8 @@ function forgeName(raw, x) {
   if (ws.length <= 4) name = ws.join(' ');
   else {
     // the thing itself, then as many describing words as fit: element first, then homing, then exploding
-    name = x.weapon ? WEAPONS[x.weapon].label : SHAPE_NOUN[x.shape];
-    for (const a of [x.onhit ? ONHIT[x.onhit].label : '', x.weapon && !x.ke ? '' : ELEMENTS[x.elem].label, x.homing ? 'Homing' : '', x.boom ? 'Exploding' : '', x.tele ? 'Blink' : '', x.chg ? 'Charged' : '']) if (a && (a + ' ' + name).length <= 24) name = a + ' ' + name;
+    name = x.wl || (x.weapon ? WEAPONS[x.weapon].label : x.ol || SHAPE_NOUN[x.shape]);
+    for (const a of [x.onhit ? ONHIT[x.onhit].label : '', x.weapon && !x.ke ? '' : x.el || ELEMENTS[x.elem].label, x.homing ? 'Homing' : '', x.boom ? 'Exploding' : '', x.tele ? 'Blink' : '', x.chg ? 'Charged' : '']) if (a && (a + ' ' + name).length <= 24) name = a + ' ' + name;
     if (x.count > 1 && x.shape !== 'orbit' && x.shape !== 'trap') name = x.count + ' ' + name + (x.weapon ? 's' : '');
   }
   if (x.passive && !/\s/.test(name.trim())) name = 'Ever ' + name;
@@ -414,7 +467,7 @@ export function steerVec(vx, vy, vz, ex, ey, ez, maxA) {
 }
 
 // what bots type when they splash out
-export const BOT_FORGE = ['giant fire tornado that sucks people in', 'laser beam of pure lightning', 'meteor strike from the sky', 'banana dash',
+export const BOT_FORGE = ['napalm rapier', 'breakdance thunderclap', 'homing torpedo', 'kraken maelstrom', 'buzzsaw volley', 'chainsaw frenzy', 'gummy bear meteor shower', 'electric guitar sonic boom', 'giant fire tornado that sucks people in', 'laser beam of pure lightning', 'meteor strike from the sky', 'banana dash',
   'ice breath', 'thunder clap shockwave', 'black hole', 'rocket uppercut of doom', 'toxic slime wave', 'holy light beam', 'earthquake stomp', 'duck cannon',
   'meteor rain', 'ninja shadow clone punch', 'triple fire punch combo', 'exploding banana decoy', 'lightning laser in all directions', 'spinning ice burst',
   'wizard spell of fire spiral', 'backflip thunder cross', 'dance party confetti surround', 'leap and slam earthquake',

@@ -7,13 +7,21 @@ Online 3D ragdoll brawler. Grab people, charge throws, and be the last one stand
 - **Any OS:** `node serve.js` (or `python -m http.server 8080`), then open http://localhost:8080.
 - Opening `index.html` directly from disk will **not** work, because browsers block ES modules on `file://`.
 
-## Play online with friends
+## Play online
 Matches are peer-to-peer (PeerJS), so the people you play with need to reach the same page, not your computer:
 - **Same Wi-Fi:** share the "Same Wi-Fi" address that `serve.js` prints.
 - **Anywhere:** upload the folder to any static host, such as GitHub Pages, Netlify Drop or Cloudflare Pages. No backend is needed.
-- Click **Host Online**, then send the room code or the copied invite link. Friends click **Join**.
-- The host picks the game mode (or Random) and can turn chaos events on or off. Everyone votes on the map.
-- Bots can be added or removed in the lobby panel (host only), with Easy, Normal or Hard difficulty.
+
+**Play Online** puts everyone in one Free For All room:
+- The first player to arrive hosts it, and everyone after joins them.
+- Rounds start by themselves, and everyone votes on the map.
+- Bots fill in while fewer than 4 people are on, and step aside as people join.
+- If the host leaves, the room moves to another player within a few seconds. Everyone keeps their cash, upgrades and forged attacks.
+- If the room is full (8 players), you go to a second room.
+
+**Private room** is for playing with just your friends:
+- Click **Or host a new room for friends**, then send the room code or the copied invite link. Friends type the code and click **Join**.
+- The host picks the game mode (or Random). Under **⚙ Room** they can add or remove bots (Easy, Normal or Hard) and turn chaos events on or off.
 
 ## Maps
 | Map | Hazards |
@@ -65,12 +73,21 @@ You can add extras by typing them or tapping the chips under the text box:
   - **passive:** "you always have a sword and your pushes are now swings". You carry the weapon all the time, and your push becomes the attack (no key needed). While it cools down, a push is a normal push.
 - **a move:** the animation you do when you use it: spin, backflip, leap and slam, punch, kick, swing, throw, spellcast, roar, float, dance, stomp or point. A leap goes off when you land, and getting knocked over mid-move cancels the attack.
 
+**1,131 parts.** Under the description, the parts browser has 8 tabs: Weapons, Effects, Attacks, Moves, Knockback, Patterns, Tricks and Powers. There is also a search box. Tap a part to add it to your description, and tap it again to take it out. Some examples:
+- **247 weapons**, such as a rapier, chainsaw, nunchaku, wrecking ball or electric guitar.
+- **393 effects**, such as napalm, plasma, antimatter, kraken ink or gummy bears.
+- **179 attack types**, such as a tractor beam, bazooka, sinkhole or booby trap.
+- **166 moves**, such as a moonwalk, breakdance, bicycle kick or war cry.
+- **146 knockbacks, patterns, tricks and powers**, such as a lasso, meteor shower, shadow clone or heat seeking.
+
+Each part works like one of the building blocks above. For example, a rapier swings like a sword and napalm burns like fire. Each part also has its own name, colour and icon, and a small trade-off of its own: a bit harder but slower, longer reach but weaker, quicker but weaker, or a longer stun. The parts are defined in `js/parts.js`.
+
 Extras cost power or cooldown, and one use can hit the same person at most 3 times (each hit weaker), so a fancier attack is different, not stronger.
 
 The numbers come from a fixed budget, so a forged attack is a bit stronger than the best shop moves but never broken. Words like "huge", "fast" or "super strong" trade one stat for another. For example, stronger hits mean a longer cooldown.
 
 ## Your look
-Pick a hat, face, back item and aura in the main menu, or anytime from the **Style** tab. They are only cosmetic. Items marked ✦ are animated: a spinning propeller cap, a bobbing halo, floppy bunny ears, a springy antenna, a flame head, a scanning robo visor, googly eyes, a flapping cape, angel wings, a wagging dragon tail, a floating balloon, and sparkle, love, rainbow, bubble or storm-cloud auras.
+Everything is free. Click **🎨 Look** in the main menu (or open the **Style** tab anytime) and tap an item to wear it. What you wear glows. They are only cosmetic. Items marked ✦ are animated: a spinning propeller cap, a bobbing halo, floppy bunny ears, a springy antenna, a flame head, a scanning robo visor, googly eyes, a flapping cape, angel wings, a wagging dragon tail, a floating balloon, and sparkle, love, rainbow, bubble or storm-cloud auras.
 
 ## Controls
 | Action | Desktop | Mobile |

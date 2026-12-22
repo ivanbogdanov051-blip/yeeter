@@ -26,20 +26,22 @@
 <div id="menu" class="screen">
   <div class="menu-card">
     <h1 class="logo"><span>Y</span><span>E</span><span>E</span><span>T</span><span>E</span><span>R</span></h1>
-    <p class="tag">Ragdoll brawl. Grab people. Throw them off the map.</p>
-    <label class="lbl" for="name">Your name</label>
-    <input id="name" maxlength="16" placeholder="Wobbly Pete" autocomplete="off">
-    <span class="lbl">Your color</span>
-    <div id="swatches"></div>
-    <span class="lbl">Your look <small>(all free · ✦ = animated)</small></span>
-    <div id="menuStyle" class="style"></div>
-    <div class="row">
-      <button id="bSolo" class="btn big">🤖 Play vs Bots</button>
-      <button id="bHost" class="btn big alt">🌐 Host Online</button>
+    <p class="tag">Grab people. Throw them off the map.</p>
+    <div class="namerow">
+      <input id="name" maxlength="16" placeholder="Your name" autocomplete="off" aria-label="Your name">
+      <button id="bLook" class="btn look" title="Your color and accessories (all free)"><i id="lookDot"></i>🎨 Look</button>
     </div>
-    <div class="row join">
-      <input id="code" maxlength="5" placeholder="ROOM CODE" autocomplete="off">
-      <button id="bJoin" class="btn alt2">Join</button>
+    <button id="bOnline" class="btn big online"><span>🌐 Play Online</span><small>Free for all · everyone in one room</small></button>
+    <div class="row">
+      <button id="bSolo" class="btn alt">🤖 Vs Bots</button>
+      <button id="bPriv" class="btn alt2">🔒 Private room</button>
+    </div>
+    <div id="privBox" class="priv hidden">
+      <div class="row join">
+        <input id="code" maxlength="5" placeholder="ROOM CODE" autocomplete="off">
+        <button id="bJoin" class="btn alt2">Join</button>
+      </div>
+      <button id="bHost" class="btn ghost">Or host a new room for friends</button>
     </div>
     <div class="row small">
       <button id="bSettings" class="btn ghost">Settings</button>
@@ -48,6 +50,18 @@
     <p id="menuMsg" class="msg"></p>
   </div>
   <div id="preview"></div>
+</div>
+
+<!-- LOOK (skins) -->
+<div id="skins" class="modal hidden">
+  <div class="modal-card skins-card">
+    <h2>Your look</h2>
+    <p class="hint">Everything here is free: tap to wear it. ✦ = animated.</p>
+    <span class="lbl">Color</span>
+    <div id="swatches"></div>
+    <div id="menuStyle" class="style"></div>
+    <button class="btn" data-close>Done</button>
+  </div>
 </div>
 
 <!-- SETTINGS -->
@@ -87,6 +101,7 @@
         <p>Thrown? Hold <kbd>LMB</kbd> as you fly past an edge to catch it</p></div>
       <div><h3>Winning</h3>
         <p>Nobody gets hurt. Throw people off the map instead.</p>
+        <p><b>Play Online</b> puts everyone in one free-for-all room. <b>Private room</b> is just you and your friends.</p>
         <p>Grabbed? Mash <kbd>Space</kbd> fast and don't stop.</p>
         <p>Earn cash by placing well. Beating stronger players pays much more.</p>
         <p>Spend it on upgrades between rounds.</p>
@@ -107,7 +122,8 @@
         <select id="chaosSel" title="Random chaos events during rounds"><option value="1">Chaos events: On</option><option value="0">Chaos events: Off</option></select></span>
       <button id="bStart" class="btn">▶ Start round</button>
     </div>
-    <button id="bClose" class="btn tiny ghost close">✕ Play around</button>
+    <button id="bRoom" class="btn tiny ghost" title="Bots and chaos events">⚙ Room</button>
+    <button id="bClose" class="btn tiny ghost close" title="Close and keep playing">✕</button>
   </div>
   <div class="tabs"><button data-tab="vote" class="on">Vote</button><button data-tab="shop">Shop <b id="money2"></b></button><button data-tab="style">Style</button><button data-tab="players">Players</button></div>
   <div class="panel-body">

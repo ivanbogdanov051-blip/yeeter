@@ -6,8 +6,11 @@ import { TICK, SNAP_EVERY, MAX_PLAYERS, START_MONEY, PLACE_MONEY, KO_MONEY, UPGR
 import { forgeAttack, cleanForgeText, cleanKey, cleanLabel, defaultLabel, FORGE_SLOTS, SELL_BACK, DEFAULT_KEYS, BOT_FORGE } from './forge.js';
 
 export class Server {
-  constructor(code) {
+  // pub: the public online room. Everyone who presses "Play Online" lands in it, it is always Free For All,
+  // rounds start on their own, bots fill in while few people are on, and a new host keeps everyone's progress
+  constructor(code, pub = false) {
     this.code = code;
+    this.pub = pub;
     this.players = new Map();
     this.links = new Map();      // id -> { send(msg), remote: bool }
     this.nextId = 1;
@@ -20,7 +23,7 @@ export class Server {
     this.timer = 0;
     this.lastMap = null;
     this.botLevel = 'normal';
-    this.mode = 'random';      // picked by the host
+    this.mode = pub ? 'ffa' : 'random'; // picked by the host (the public room is always FFA)
     this.chaos = true;         // random chaos events during rounds
     this.loadLobby();
   }
@@ -36,6 +39,7 @@ export class Server {
     const id = this.nextId++;
     const info = this.makeInfo(id, String(hello.name || 'Player').slice(0, 16), hello.color || COLORS[id % COLORS.length], false);
     info.acc = cleanAcc(hello.acc);
+    if (this.pub && hello.carry) this.applyCarry(info, hello.carry);
     this.players.set(id, info);
     this.links.set(id, { send, remote });
     send({ t: 'welcome', id, code: this.code });
@@ -43,13 +47,37 @@ export class Server {
     if (this.sim.lobby) this.sim.addActor(info);
     this.fx(['ann', `${info.name} joined!`, '']);
     this.dirty = true;
+    this.fillBots();
     return id;
+  }
+  // public room: bots keep it lively while fewer than 4 people are on, and step aside as people join
+  fillBots() {
+    if (!this.pub) return;
+    const all = [...this.players.values()], humans = all.filter(p => !p.bot).length, bots = all.filter(p => p.bot);
+    const want = Math.max(0, 4 - humans);
+    for (let i = bots.length; i < want; i++) this.addBot();
+    for (let i = want; i < bots.length; i++) this.removePlayer(bots[bots.length - 1 - (i - want)].id);
+  }
+  // progress a player brings along when the public room moves to a new host (checked, like everything from a client)
+  applyCarry(p, c) {
+    if (!c || typeof c !== 'object') return;
+    const n = (v, a, b) => Math.max(a, Math.min(b, Math.floor(+v) || 0));
+    p.money = n(c.money, 0, 200000); p.wins = n(c.wins, 0, 1e5); p.kos = n(c.kos, 0, 1e6); p.spent = n(c.spent, 0, 1e6);
+    for (const k in p.up) p.up[k] = n(c.up?.[k], 0, UP_MAX);
+    p.moves = Array.isArray(c.moves) ? [...new Set(c.moves.filter(m => typeof m === 'string' && MOVES[m]))] : [];
+    if (Array.isArray(c.forges)) for (let i = 0; i < FORGE_SLOTS; i++) {
+      const f = c.forges[i]; if (!f || typeof f.text !== 'string') continue;
+      const t = cleanForgeText(f.text); if (t.length < 2) continue;
+      const a = forgeAttack(t, f.lvl); a.key = this.keyFor(p, i, f.key); a.label = cleanLabel(f.label) || defaultLabel(a.name); a.paid = Math.min(a.price, n(f.paid, 0, 1e5)) || a.price;
+      p.forges[i] = a;
+    }
   }
   leave(id) {
     if (!this.players.has(id)) return;
     const p = this.players.get(id);
     this.removePlayer(id);
     this.fx(['ann', `${p.name} left`, '']);
+    this.fillBots();
   }
   removePlayer(id) {
     this.players.delete(id); this.links.delete(id);
@@ -86,13 +114,13 @@ export class Server {
       case 'buy': this.buy(p, m.item, m); break;
       case 'sell': this.sellForge(p, m.slot | 0); break;
       case 'forgeset': this.setForgeKey(p, m.slot | 0, m.key, m.label); break;
-      case 'start': if (this.isHost(id) && this.phase === 'lobby') this.startRound(); break;
+      case 'start': if (this.isHost(id) && this.phase === 'lobby' && !this.pub) this.startRound(); break;
       case 'bots':
-        if (!this.isHost(id)) break;
+        if (!this.isHost(id) || this.pub) break;
         if (m.d > 0) this.addBot();
         else { const b = [...this.players.values()].reverse().find(x => x.bot); if (b) this.removePlayer(b.id); }
         break;
-      case 'setmode': if (this.isHost(id) && (m.v === 'random' || MODES[m.v])) { this.mode = m.v; this.dirty = true; } break;
+      case 'setmode': if (this.isHost(id) && !this.pub && (m.v === 'random' || MODES[m.v])) { this.mode = m.v; this.dirty = true; } break;
       case 'chaos': if (this.isHost(id)) { this.chaos = !!m.v; this.dirty = true; } break;
       case 'botlvl': if (this.isHost(id) && ['easy', 'normal', 'hard'].includes(m.v)) { this.botLevel = m.v; this.dirty = true; } break;
       case 'style': p.acc = cleanAcc(m.acc); this.dirty = true; break;
@@ -164,7 +192,7 @@ export class Server {
     this.phase = 'lobby';
     for (const p of this.players.values()) { this.sim.addActor(p); if (p.bot) this.botShop(p); }
     this.broadcast({ t: 'round', map: 'playground', mode: 'lobby', lobby: true });
-    this.auto = this.round > 0 ? 35 : -1;
+    this.auto = this.pub ? (this.round > 0 ? 30 : 25) : this.round > 0 ? 35 : -1;
     this.dirty = true;
   }
   tally(kind, list) {
@@ -229,8 +257,8 @@ export class Server {
   broadcast(m) { for (const l of this.links.values()) l.send(m); }
   lobbyMsg() {
     return {
-      t: 'lobby', phase: this.phase, code: this.code, auto: this.auto, round: this.round, botLevel: this.botLevel, mode: this.mode, chaos: this.chaos,
-      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, acc: p.acc, forges: p.forges, bot: p.bot, money: p.money, up: p.up, moves: p.moves, wins: p.wins, kos: p.kos, power: power(p), vMap: p.vMap, vMode: p.vMode, host: this.isHost(p.id) })),
+      t: 'lobby', phase: this.phase, code: this.code, pub: this.pub, auto: this.auto, round: this.round, botLevel: this.botLevel, mode: this.mode, chaos: this.chaos,
+      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, acc: p.acc, forges: p.forges, bot: p.bot, money: p.money, up: p.up, moves: p.moves, wins: p.wins, kos: p.kos, spent: p.spent, power: power(p), vMap: p.vMap, vMode: p.vMode, host: this.isHost(p.id) })),
     };
   }
   // ------------------------------------------------ loop

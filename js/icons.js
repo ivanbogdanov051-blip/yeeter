@@ -190,6 +190,16 @@ A.orb = P('n', 'M15 58l4-10h26l4 10z') + C('orb', 32, 28, 21) + P('#fff', star(2
 A.planet = G('rotate(-18 32 32)', L('M4 33a28 9 0 0 1 56 0', 9, OL) + L('M4 33a28 9 0 0 1 56 0', 4, '#ffd27a') + C('o', 32, 32, 17) + L('M18 26c8 3 20 3 28 0M17 36c8 3 22 3 30 0', 2.2, '#c0491f', 0.5) + L('M4 33a28 9 0 0 0 56 0', 9, OL) + L('M4 33a28 9 0 0 0 56 0', 4, '#ffd27a')) + S(32, 32, 17);
 A.mine = R('s', 4, 47, 56, 9, 3) + P('d', 'M8 48c0-14 10-22 24-22s24 8 24 22z') + C('r', 32, 21, 5.5) + C('#fff', 30.5, 19.5, 1.6, 0) + D(16, 44, 1.8, '#9aa6bd') + D(32, 36, 1.8, '#9aa6bd') + D(48, 44, 1.8, '#9aa6bd') + L('M20 14l-4-4M44 14l4-4M32 9V4', 2.4, '#ff4757');
 A.torch = P('rgba(255,240,160,.65)', 'M44 18L63 4v40L44 34z', 0) + G('rotate(-25 30 30)', R('d', 4, 22, 30, 16, 4) + P('s', 'M33 19h9l4-5v32l-4-5h-9z') + C('#fff7c2', 45, 30, 4, 0) + R('r', 14, 20, 6, 4, 1.5, 1.6));
+// an empty slot ("wear nothing"): a soft dashed ring
+A.none = `<circle cx="32" cy="32" r="22" fill="rgba(255,255,255,.08)" stroke="#ffffff" stroke-opacity=".55" stroke-width="4" stroke-dasharray="7 6" stroke-linecap="round"/>` + L('M24 32h16', 4, '#ffffff', 0.55);
+// a painter's palette with blobs of paint
+A.palette = P('ln', 'M32 6C16 6 5 17 5 31c0 12 9 21 19 21 5 0 6-3 5-6s0-6 4-6h7c11 0 19-6 19-15C59 15 47 6 32 6z') + C('#f6f0e6', 22, 44, 4.5, 2)
+  + C('#ff4d4d', 18, 26, 5, 2.2) + C('#ffd23f', 27, 16, 5, 2.2) + C('#3ddc97', 40, 15, 5, 2.2) + C('#4cc9f0', 49, 24, 5, 2.2) + H('M14 20a14 14 0 0 1 10-9 2 2 0 0 1 1 3 10 10 0 0 0-7 7 2 2 0 0 1-4-1z', 0.4);
+// a chunky padlock
+A.lock = L('M21 30V20a11 11 0 0 1 22 0v10', 11) + L('M21 30V20a11 11 0 0 1 22 0v10', 5.4, '#c7d0dc') + R('au', 11, 28, 42, 31, 8) + H('M16 32h32v4H16z', 0.4) + C(null, 32, 41, 5, 0) + C('#5a3b10', 32, 41, 4.4, 0) + R('#5a3b10', 30, 43, 4, 9, 2, 0);
+// a gear
+const gearPath = (n, ro, ri) => { let d = ''; const st = Math.PI * 2 / n; for (let i = 0; i < n; i++) { const a = i * st; for (const [da, r] of [[-0.5, ri], [-0.3, ro], [0.3, ro], [0.5, ri]]) d += (d ? 'L' : 'M') + f1(32 + r * Math.cos(a + da * st)) + ' ' + f1(32 + r * Math.sin(a + da * st)); } return d + 'Z'; };
+A.gear = P('s', gearPath(8, 28, 21.5)) + C('d', 32, 32, 9.5) + C('#fff', 29, 29, 2.6, 0) + H('M14 22a20 20 0 0 1 10-10 2 2 0 0 1 2 3 16 16 0 0 0-8 8 2 2 0 0 1-4-1z', 0.45);
 A.battery = R('w', 4, 17, 50, 30, 7) + R('s', 54, 25, 7, 14, 2.5) + R('g', 9, 22, 34, 20, 3.5, 0) + P('y', 'M30 20l-9 13h7l-3 11 11-14h-7l4-10z', 2) + H('M9 22h14v3H9z', 0.5);
 A.inf = T('M32 32c-6-8-10-12-16-12a12 12 0 0 0 0 24c6 0 10-4 16-12s10-12 16-12a12 12 0 0 1 0 24c-6 0-10-4-16-12z', '#a66bff', 6);
 A.nums = R('b', 3, 14, 58, 36, 9) + H('M8 20a5 5 0 0 1 5-3h30v3H13a3 3 0 0 0-3 3z', 0.4) + X(32, 41, 4, '123', '#fff', 23);
@@ -249,7 +259,7 @@ const RAW = {
   '🎆': 'firework', '⚠️': 'warn', '🚪': 'door', '🎪': 'tent', '✈️': 'plane', '🚨': 'siren', '🧊': 'ice', '🌨️': 'snowcloud', '🏗️': 'crane', '🏴‍☠️': 'pirate',
   '🚂': 'train', '🌉': 'bridge', '🛑': 'stop', '🔗': 'chain', '🏙️': 'city', '🥖': 'rollpin', '🕹️': 'joystick', '🎱': 'ball8', '🛕': 'temple', '🏰': 'castle',
   '🪩': 'disco', '🩷': 'heart_k', '💙': 'heart_b', '💛': 'heart_y', '💚': 'heart_g', '❤️': 'heart_r', '🔴': 'circle_r', '👻': 'ghost', '🕛': 'clock', '🧈': 'butter',
-  '🧱': 'bricks', '⭐': 'star', '🎲': 'die', '📏': 'ruler', '⏱️': 'watch', '🧍': 'person', '🌐': 'globe', '▶️': 'play', '👁️': 'eye', '☰': 'menu', '⤒': 'up', '⤓': 'down',
+  '🧱': 'bricks', '⭐': 'star', '🎲': 'die', '📏': 'ruler', '⏱️': 'watch', '🧍': 'person', '🌐': 'globe', '▶️': 'play', '👁️': 'eye', '☰': 'menu', '⤒': 'up', '⤓': 'down', '🎨': 'palette', '🔒': 'lock', '⚙️': 'gear',
 };
 const VS = /[\uFE0E\uFE0F]/g;
 export const ICON_OF = {};

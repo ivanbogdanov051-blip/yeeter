@@ -2,18 +2,21 @@
 import { MAPS, VOTE_MAPS } from './maps.js';
 import { MODES, UPGRADES, MOVES, UP_COST, UP_MAX, F, upCost, ACC, ACC_SLOTS } from './config.js';
 import { isTouch } from './input.js';
-import { forgeAttack, FORGE_MAX, FORGE_ADDONS, FORGE_GROUPS, FORGE_TIERS, FORGE_KEYS, FORGE_SLOTS, FORGE_IDEAS, SELL_BACK, DEFAULT_KEYS, keyName, cleanLabel, defaultLabel } from './forge.js';
+import { iconSVG } from './icons.js';
+import { forgeAttack, FORGE_MAX, FORGE_ADDONS, FORGE_PARTS, PART_CATS, FORGE_TIERS, FORGE_KEYS, FORGE_SLOTS, FORGE_IDEAS, SELL_BACK, DEFAULT_KEYS, keyName, cleanLabel, defaultLabel } from './forge.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const CAUSE_IC = { lava: '🔥', water: '💦', fall: '💨', space: '🌌', bomb: '💣' };
 const kb = (k) => `<kbd>${k}</kbd>`;
+// a word (or its plural) in a description, as the forge reads it
+const hasWord = (t, w) => { const s = ' ' + String(t).toLowerCase().replace(/[^a-z0-9]+/g, ' ') + ' '; return s.includes(' ' + w + ' ') || s.includes(' ' + w + 's ') || s.includes(' ' + w + 'es '); };
 // how to use a move on a phone (the rest just have their own icon button)
 const SHAPE_SHORT = { ring: 'Burst', cone: 'Cone', beam: 'Beam', strike: 'Sky strike', dash: 'Dash', vortex: 'Vortex', projectile: 'Projectile', orbit: 'Orbit', trap: 'Mine' };
 const TOUCH_USE = { djump: 'tap ⤒ again in the air', glide: 'hold ⤒ while falling', pound: 'tap ⤓ in the air' };
 // accessory picker (menu + Style tab): one row of buttons per slot
 export function renderStyle(el, acc, onPick) {
-  el.innerHTML = Object.keys(ACC).map(slot => `<div class="slot"><b>${ACC_SLOTS[slot]}</b>${Object.keys(ACC[slot]).map(k => { const d = ACC[slot][k]; return `<button data-s="${slot}" data-k="${k}" class="${(acc[slot] || 'none') === k ? 'on' : ''}" title="${esc(d.name)}${d.anim ? ' (animated)' : ''}">${d.icon}${d.anim ? '<i>✦</i>' : ''}</button>`; }).join('')}</div>`).join('');
+  el.innerHTML = Object.keys(ACC).map(slot => `<div class="slot"><b>${ACC_SLOTS[slot]}</b>${Object.keys(ACC[slot]).map(k => { const d = ACC[slot][k]; return `<button data-s="${slot}" data-k="${k}" class="${(acc[slot] || 'none') === k ? 'on' : ''}${d.anim ? ' anim' : ''}" title="${esc(d.name)}${d.anim ? ' (animated)' : ''}">${k === 'none' ? iconSVG('none') : d.icon}${d.anim ? '<i>✦</i>' : ''}</button>`; }).join('')}</div>`).join('');
   for (const b of el.querySelectorAll('button')) b.onclick = () => onPick(b.dataset.s, b.dataset.k);
 }
 const fmtT = (s) => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
@@ -26,6 +29,7 @@ export class UI {
     if (isTouch) document.body.classList.add('touch');
     for (const b of document.querySelectorAll('.tabs button')) b.onclick = () => this.tab(b.dataset.tab);
     $('bClose').onclick = () => this.showPanel(false);
+    $('bRoom').onclick = () => { $('panel').classList.toggle('roomset'); app.sfx.play('click'); };
     $('bMenu').onclick = () => this.showPanel(true);
     $('bStart').onclick = () => { app.sfx.play('click'); app.send({ t: 'start' }); };
     $('bBotPlus').onclick = () => app.send({ t: 'bots', d: 1 });
@@ -51,9 +55,10 @@ export class UI {
   togglePanel() { this.showPanel(!this.panelOpen); }
   setCode(code) {
     this.code = code;
-    $('roomCode').textContent = code === 'LOCAL' ? 'Offline' : code;
-    $('roomLbl').textContent = code === 'LOCAL' ? '' : 'Room';
-    $('bCopy').style.display = code === 'LOCAL' ? 'none' : '';
+    const pub = /^FFA\d\d$/.test(code);
+    $('roomCode').textContent = code === 'LOCAL' ? 'Offline' : pub ? 'Online' : code;
+    $('roomLbl').textContent = code === 'LOCAL' ? '' : pub ? '🌐' : 'Room';
+    $('bCopy').style.display = code === 'LOCAL' || pub ? 'none' : '';
   }
   // ------------------------------------------------ lobby
   lobby(m, myId) {
@@ -70,8 +75,8 @@ export class UI {
     this.renderFBar(fsl);
     if (this.panelOpen) this.renderPanel();
     const isHost = !!me?.host;
-    $('bStart').style.display = isHost && m.phase === 'lobby' ? '' : 'none';
-    $('botCtl').style.display = isHost ? '' : 'none';
+    $('bStart').style.display = isHost && m.phase === 'lobby' && !m.pub ? '' : 'none';
+    $('bRoom').style.display = isHost && !m.pub ? '' : 'none';
     $('botLvl').value = m.botLevel || 'normal';
     $('chaosSel').value = m.chaos === false ? '0' : '1';
   }
@@ -82,15 +87,15 @@ export class UI {
     const card = (attr, k, d, on, kind) => `<button class="card vote ${on ? 'on' : ''}" data-${attr}="${k}" title="${esc(d.desc)}"><span class="ic">${d.icon}</span><span class="nm">${esc(d.name)}</span><span class="votes">${votes(kind, k)}</span></button>`;
     $('maps').innerHTML = VOTE_MAPS.map(k => card('map', k, MAPS[k], me?.vMap === k, 'map')).join('');
     // the host picks the mode; everyone else sees the pick
-    const host = !!me?.host, pick = m.mode || 'random';
+    const host = !!me?.host && !m.pub, pick = m.mode || 'random';
     const RND = { name: 'Random', icon: '🎲', desc: 'A surprise mode every round.' };
     const mcard = (k, d) => `<button class="card vote ${pick === k ? 'on' : ''} ${host ? '' : 'locked'}" data-mode="${k}" title="${esc(d.desc)}"><span class="ic">${d.icon}</span><span class="nm">${esc(d.name)}</span><span class="pick">${pick === k ? 'HOST PICK' : ''}</span></button>`;
-    $('modes').innerHTML = [mcard('random', RND), ...Object.keys(MODES).map(k => mcard(k, MODES[k]))].join('');
-    $('modePick').textContent = host ? '· you pick' : '· host picks';
+    $('modes').innerHTML = (m.pub ? [mcard('ffa', MODES.ffa)] : [mcard('random', RND), ...Object.keys(MODES).map(k => mcard(k, MODES[k]))]).join('');
+    $('modePick').textContent = m.pub ? '· always Free For All online' : host ? '· you pick' : '· host picks';
     $('mapDesc').textContent = me?.vMap ? MAPS[me.vMap].desc : 'Tap a map to vote.';
-    $('modeDesc').textContent = (MODES[pick] || RND).desc + (host ? '' : ' (chosen by the host)');
+    $('modeDesc').textContent = (MODES[pick] || RND).desc + (m.pub ? ' Everyone online plays in this one room.' : host ? '' : ' (chosen by the host)');
     for (const el of $('maps').children) el.onclick = () => { send({ t: 'vote', kind: 'map', v: el.dataset.map }); this.app.sfx.play('click'); };
-    for (const el of $('modes').children) el.onclick = () => { if (!host) { this.toast('Only the host can pick the mode'); return; } send({ t: 'setmode', v: el.dataset.mode }); this.app.sfx.play('click'); };
+    for (const el of $('modes').children) el.onclick = () => { if (!host) { this.toast(m.pub ? 'The online room is always Free For All' : 'Only the host can pick the mode'); return; } send({ t: 'setmode', v: el.dataset.mode }); this.app.sfx.play('click'); };
     const money = me?.money ?? 0, shopOpen = m.phase !== 'round';
     $('powerLbl').textContent = me ? (shopOpen ? `power ${me.power}` : 'Shop opens after the round') : '';
     $('ups').innerHTML = Object.keys(UPGRADES).map(k => {
@@ -113,7 +118,7 @@ export class UI {
     this.renderInfo(me, money, shopOpen);
     renderStyle($('panelStyle'), this.app.acc || {}, (slot, k) => { this.app.setAcc(slot, k); this.app.sfx.play('click'); this.renderPanel(); });
     $('plist').innerHTML = m.players.map(p => `<div class="pl ${p.id === this.myId ? 'me' : ''}"><span class="dot" style="background:${esc(p.color)}"></span><span class="nm">${esc(p.name)}${p.host ? ' 👑' : ''}${p.bot ? ' 🤖' : ''}<small>${p.wins} wins · ${p.kos} KOs · power ${p.power}</small></span><span class="m">$${p.money}</span></div>`).join('');
-    $('autoT').textContent = m.phase === 'lobby' && m.auto > 0 ? `Next round in ${Math.ceil(m.auto)}s` : m.phase === 'lobby' ? (me?.host ? 'Vote, then press Start' : 'Waiting for host…') : 'Voting for the next round';
+    $('autoT').textContent = m.phase === 'lobby' && m.auto > 0 ? `Next round in ${Math.ceil(m.auto)}s` : m.phase === 'lobby' ? (me?.host ? 'Vote, then press Start' : 'Waiting for host…') : m.pub && !this.app.client?.cur?.get?.(this.myId) ? 'Round on: you join the next one' : 'Voting for the next round';
   }
   // the Attack Forge: your (up to 5) attacks as slots you can sell or re-key, and the editor for a new one.
   // The editor is built once and then only updated, so lobby refreshes don't wipe what you're typing.
@@ -125,8 +130,9 @@ export class UI {
         <div id="fedit">
         <textarea id="forgeIn" maxlength="${FORGE_MAX}" rows="2" placeholder="e.g. chargeable sword swing that makes lightning"></textarea>
         <div class="fideas" id="fIdeas"></div>
-        <div class="faddons"><div><small>Strength</small>${FORGE_TIERS.map((t, i) => `<button data-lvl="${i + 1}">${t.icon} ${t.n}</button>`).join('')}</div>
-        ${FORGE_GROUPS.map(([g, l]) => `<div><small>${l}</small>${FORGE_ADDONS.filter(o => o.g === g).map(o => `<button data-k="${o.k}" data-v="${o.v}">${o.icon} ${esc(o.label)}</button>`).join('')}</div>`).join('')}</div>
+        <div class="faddons"><div><small>Strength</small>${FORGE_TIERS.map((t, i) => `<button data-lvl="${i + 1}">${t.icon} ${t.n}</button>`).join('')}</div></div>
+        <div class="fparts"><div class="ptabs">${[['quick', 'Quick', '⭐'], ...PART_CATS].map(([k, l, ic]) => `<button data-pc="${k}">${ic} ${l}</button>`).join('')}</div>
+        <input id="pFind" placeholder="Search ${FORGE_PARTS.length} parts: weapons, effects, moves…" autocomplete="off"><div id="pList" class="plist"></div></div>
         <div class="fbind">${isTouch ? '' : '<label>Key <select id="fKey"></select></label>'}<label>Button name <input id="fLbl" maxlength="3" autocomplete="off"></label></div>
         <div id="forgePrev" class="fprev"></div><small id="forgeUse"></small><button class="btn buyb" id="forgeBuy"></button>
         </div>`;
@@ -145,7 +151,7 @@ export class UI {
       ideas();
       for (const bt of box.querySelectorAll('[data-lvl]')) bt.onclick = () => { this.flvl = +bt.dataset.lvl; this.app.sfx.play('click'); again(); };
       // option chips add (or take back) a phrase the keyword reader understands; one per group, but Power ones stack
-      for (const bt of box.querySelectorAll('.faddons button[data-k]')) bt.onclick = () => {
+      const addon = (bt) => {
         const o = FORGE_ADDONS.find(x => x.k === bt.dataset.k && x.v === bt.dataset.v); if (!o) return;
         let t = this.forgeText || '';
         const rm = (ph) => { const i = t.toLowerCase().lastIndexOf(ph); if (i >= 0) t = (t.slice(0, i) + t.slice(i + ph.length)).replace(/\s+/g, ' ').trim(); };
@@ -155,6 +161,38 @@ export class UI {
         if (t.length > FORGE_MAX) { this.toast('Too long: take out a few words first'); return; }
         inp.value = this.forgeText = t; this.app.sfx.play('click'); again();
       };
+      // the parts browser: 24 of one kind at a time (the dice deals others), or the parts that match a search
+      const part = (bt) => {
+        const w = bt.dataset.w; let t = this.forgeText || '';
+        if (hasWord(t, w)) t = t.replace(new RegExp('\\b' + w.replace(/ /g, '[^a-z0-9]+') + '(es|s)?\\b', 'i'), '').replace(/\s+/g, ' ').trim();
+        else t = (t.trim() + ' ' + w).trim();
+        if (t.length > FORGE_MAX) { this.toast('Too long: take out a few words first'); return; }
+        inp.value = this.forgeText = t; this.app.sfx.play('click'); again();
+      };
+      const parts = (shuffle) => {
+        const cat = this.pcat || 'quick', q = $('pFind').value.trim().toLowerCase(), el = $('pList');
+        for (const b of box.querySelectorAll('[data-pc]')) b.classList.toggle('on', b.dataset.pc === cat && !q);
+        if (!q && cat === 'quick') el.innerHTML = FORGE_ADDONS.map(o => `<button data-k="${o.k}" data-v="${o.v}">${o.icon} ${esc(o.label)}</button>`).join('');
+        else {
+          let list = q ? FORGE_PARTS.filter(p => p.w.includes(q) || p.base.includes(q)) : FORGE_PARTS.filter(p => p.cat === cat);
+          const all = list.length;
+          if (q) list = list.slice(0, 40);
+          else {
+            if (shuffle || !this.pdeal?.[cat]) { const pool = list.slice(), d = []; while (d.length < 24 && pool.length) d.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0]); (this.pdeal ||= {})[cat] = d; }
+            list = this.pdeal[cat];
+          }
+          el.innerHTML = list.map(p => `<button data-w="${esc(p.w)}" title="Works like: ${esc(p.base)}">${p.icon} ${esc(p.label)}</button>`).join('')
+            + (q ? (!all ? '<span class="dim">No part with that name</span>' : all > 40 ? `<span class="dim">+${all - 40} more: type more letters</span>` : '')
+              : `<button class="more">🎲 Other ${PART_CATS.find(c => c[0] === cat)[1].toLowerCase()} (${all})</button>`);
+        }
+        for (const bt of el.querySelectorAll('button[data-k]')) bt.onclick = () => addon(bt);
+        for (const bt of el.querySelectorAll('button[data-w]')) bt.onclick = () => part(bt);
+        const more = el.querySelector('.more'); if (more) more.onclick = () => { this.app.sfx.play('click'); parts(true); };
+        again();
+      };
+      for (const bt of box.querySelectorAll('[data-pc]')) bt.onclick = () => { this.pcat = bt.dataset.pc; $('pFind').value = ''; this.app.sfx.play('click'); parts(); };
+      $('pFind').oninput = () => parts();
+      setTimeout(() => parts(), 0); // after the rest of the editor is wired up
       if ($('fKey')) $('fKey').onchange = (e) => { this.fkey = e.target.value; again(); };
       $('fLbl').oninput = (e) => { const v = cleanLabel(e.target.value); if (v !== e.target.value) e.target.value = v; this.flabel = v; again(); };
       $('forgeBuy').onclick = () => this.buyForge();
@@ -171,7 +209,7 @@ export class UI {
         ? `<div class="fslot"><span class="flbl" style="border-color:${esc(x.color)}">${esc(x.label || '⭐')}</span><div class="fsi"><b>${x.icon} ${esc(x.name)}</b><small>${x.passive ? 'Passive: goes off when you push' : (isTouch ? 'Its own button' : 'Key ' + keyName(x.key)) + (x.chg ? ' · hold to charge' : '')} · ${FORGE_TIERS[(x.lvl || 2) - 1].n} · paid $${x.paid}</small>
             <div class="fsrow">${isTouch || x.passive ? '' : `<select data-k="${i}">${keyOpts(i, x.key)}</select>`}<input data-l="${i}" maxlength="3" value="${esc(x.label || '')}" title="Button name (up to 3 letters)"><button class="btn tiny" data-save="${i}">Save</button>
             <button class="btn tiny sell" data-sell="${i}" ${shopOpen ? '' : 'disabled'}>${this.sellAsk === i ? 'Sure? Sell' : 'Sell'} +$${Math.round(x.paid * SELL_BACK / 10) * 10}</button></div></div></div>`
-        : `<button class="fslot empty ${this.fslot === i ? 'on' : ''}" data-new="${i}">＋ Slot ${i + 1}: new attack</button>`).join('');
+        : `<button class="fslot empty ${this.fslot === i ? 'on' : ''}" data-new="${i}" title="Make a new attack in slot ${i + 1}">＋ Slot ${i + 1}</button>`).join('');
       for (const el of $('fslots').querySelectorAll('input, select')) el.addEventListener('keydown', (e) => e.stopPropagation());
       for (const el of $('fslots').querySelectorAll('input[data-l]')) el.oninput = () => { const v = cleanLabel(el.value); if (v !== el.value) el.value = v; };
       for (const bt of $('fslots').querySelectorAll('[data-new]')) bt.onclick = () => { this.fslot = +bt.dataset.new; this.app.sfx.play('click'); again(); $('forgeIn')?.focus(); };
@@ -196,7 +234,8 @@ export class UI {
       return `<b>${x.icon} ${esc(x.name)} <em class="price">$${x.price}</em></b>`
         + `<span class="chips"><i>💥 ${x.power}</i><i>📏 ${r} m</i><i>⏱ ${x.cd} s</i></span>`; };
     $('forgePrev').innerHTML = ff ? line(ff) + (ff.guessed ? '<span class="dim">No keywords found, so it picked for you.</span>' : '') : '<span class="dim">Your attack shows up here.</span>';
-    for (const bt of box.querySelectorAll('.faddons button[data-k]')) bt.classList.toggle('on', !!ff && String(ff[bt.dataset.k]) === bt.dataset.v && (bt.dataset.k !== 'anim' || ff.animSet));
+    for (const bt of box.querySelectorAll('#pList button[data-w]')) bt.classList.toggle('on', hasWord(text, bt.dataset.w));
+    for (const bt of box.querySelectorAll('#pList button[data-k]')) bt.classList.toggle('on', !!ff && String(ff[bt.dataset.k]) === bt.dataset.v && (bt.dataset.k !== 'anim' || ff.animSet));
     const lbl = this.flabel || (ff ? defaultLabel(ff.name) : '');
     $('forgeUse').textContent = !ff ? '' : ff.passive ? 'Passive: it goes off when you push (no key needed)' : 'Use: ' + (isTouch ? `tap the "${lbl}" button` : 'press ' + keyName(key)) + (ff.chg ? ' (hold to charge, let go to fire)' : '');
     $('fedit').classList.toggle('full', full);

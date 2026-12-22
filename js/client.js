@@ -123,7 +123,7 @@ export class Client {
       case 'fx': for (const e of m.e) this.fxq.push([m.k, e]); break;
       case 'hud': this.hud = m; if (m.brk) for (const i of m.brk) this.breakVis(i, this.hudSeen); this.hudSeen = true; ui.hudData(m, this); break;
       case 'results': ui.results(m, this.myId); { const me = m.rows.find(r => r.id === this.myId); this.app.sfx.play(me && me.place === 1 ? 'win' : 'lose'); if (m.rows[0]) { const v = this.views.get(m.rows[0].id); if (v) { const p = v.meshes[1].position; this.fx.confetti(p.x, p.y + 1, p.z, 140); } } } break;
-      case 'full': ui.toast('That room is full (8 players).'); this.app.leave?.(); break;
+      case 'full': if (this.app.onFull) this.app.onFull(); else { ui.toast('That room is full (8 players).'); this.app.leave?.(); } break;
     }
   }
   onSnap(buf) {

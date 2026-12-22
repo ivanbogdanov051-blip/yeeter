@@ -1,6 +1,8 @@
 // PeerJS transport. Host is authoritative; clients send inputs and receive snapshots (binary) + events (JSON).
 const PREFIX = 'yeeter-v1-';
 const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+// the public online rooms: fixed codes, so everyone finds the same one. The first player to arrive hosts it
+export const PUBLIC_CODES = ['FFA01', 'FFA02', 'FFA03', 'FFA04'];
 export const makeCode = () => Array.from({ length: 5 }, () => ALPHA[Math.floor(Math.random() * ALPHA.length)]).join('');
 
 function asBuffer(d, cb) {
@@ -11,8 +13,8 @@ function asBuffer(d, cb) {
 }
 
 export class HostNet {
-  // server: Server instance (join/leave/onMessage)
-  constructor(server, onOpen, onError) {
+  // server: Server instance (join/leave/onMessage). fixed: use exactly server.code, and call onTaken if someone has it
+  constructor(server, onOpen, onError, { fixed = false, onTaken = null } = {}) {
     if (!window.Peer) { onError('Networking library failed to load (are you offline?)'); return; }
     this.server = server;
     const tryOpen = (attempt) => {
@@ -21,7 +23,8 @@ export class HostNet {
       this.peer.on('open', () => onOpen(code));
       this.peer.on('connection', (conn) => this.onConn(conn));
       this.peer.on('error', (e) => {
-        if (e.type === 'unavailable-id' && attempt < 4) { this.peer.destroy(); server.code = makeCode(); tryOpen(attempt + 1); }
+        if (e.type === 'unavailable-id' && fixed) { this.peer.destroy(); onTaken?.(); }
+        else if (e.type === 'unavailable-id' && attempt < 4) { this.peer.destroy(); server.code = makeCode(); tryOpen(attempt + 1); }
         else if (e.type === 'peer-unavailable') { /* a joiner vanished */ }
         else onError('Network error: ' + (e.type || e.message));
       });
@@ -48,7 +51,7 @@ export class ClientNet {
     if (!window.Peer) { onError('Networking library failed to load (are you offline?)'); return; }
     this.peer = new Peer({ debug: 0 });
     let opened = false;
-    const timer = setTimeout(() => { if (!opened) onError('Could not reach that room. Check the code and try again.'); }, 15000);
+    const timer = setTimeout(() => { if (!opened) onError('Could not reach that room. Check the code and try again.', 'timeout'); }, 15000);
     this.peer.on('open', () => {
       const conn = this.peer.connect(PREFIX + code.toUpperCase(), { serialization: 'raw', reliable: true });
       this.conn = conn;
@@ -57,7 +60,7 @@ export class ClientNet {
       conn.on('close', () => onClose('Disconnected from host.'));
       conn.on('error', () => onClose('Connection error.'));
     });
-    this.peer.on('error', (e) => { clearTimeout(timer); onError(e.type === 'peer-unavailable' ? 'No room with that code.' : 'Network error: ' + (e.type || e.message)); });
+    this.peer.on('error', (e) => { clearTimeout(timer); if (!opened) onError(e.type === 'peer-unavailable' ? 'No room with that code.' : 'Network error: ' + (e.type || e.message), e.type); });
   }
   send(m) { if (this.conn && this.conn.open) { try { this.conn.send(JSON.stringify(m)); } catch (e) { } } }
   destroy() { try { this.peer?.destroy(); } catch (e) { } }

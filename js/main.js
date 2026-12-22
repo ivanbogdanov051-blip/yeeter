@@ -5,7 +5,7 @@ import { Sfx } from './audio.js';
 import { UI, renderStyle } from './ui.js';
 import { Client } from './client.js';
 import { Server } from './host.js';
-import { HostNet, ClientNet, makeCode } from './net.js';
+import { HostNet, ClientNet, makeCode, PUBLIC_CODES } from './net.js';
 import { COLORS, cleanAcc } from './config.js';
 import { VOTE_MAPS } from './maps.js';
 import { installIcons } from './icons.js';
@@ -34,7 +34,8 @@ function renderSwatches() {
   $('swatches').innerHTML = COLORS.map(c => `<button style="background:${c}" data-c="${c}" class="${c === myColor ? 'on' : ''}" aria-label="color ${c}"></button>`).join('') +
     `<input type="color" id="customColor" value="${/^#[0-9a-f]{6}$/i.test(myColor) ? myColor : '#ff5e3a'}" title="Custom color">`;
   for (const b of $('swatches').querySelectorAll('button')) b.onclick = () => { myColor = b.dataset.c; store.set('color', myColor); renderSwatches(); app.sfx.unlock(); app.sfx.play('click'); };
-  $('customColor').oninput = (e) => { myColor = e.target.value; store.set('color', myColor); for (const b of $('swatches').querySelectorAll('button')) b.classList.remove('on'); };
+  $('customColor').oninput = (e) => { myColor = e.target.value; store.set('color', myColor); $('lookDot').style.background = myColor; for (const b of $('swatches').querySelectorAll('button')) b.classList.remove('on'); };
+  $('lookDot').style.background = myColor;
 }
 renderSwatches();
 // accessories: all free. Saved locally, picked in the menu or the Style tab, and sent to the host when changed in-game
@@ -48,7 +49,9 @@ function renderMenuStyle() { renderStyle($('menuStyle'), app.acc, (slot, k) => {
 renderMenuStyle();
 const playerName = () => { const n = $('name').value.trim().slice(0, 16) || 'Player' + Math.floor(Math.random() * 900 + 100); store.set('name', $('name').value.trim()); return n; };
 const hashCode = location.hash.replace('#', '').toUpperCase();
-if (/^[A-Z0-9]{5}$/.test(hashCode)) { $('code').value = hashCode; $('menuMsg').textContent = 'You were invited! Pick a name & color, then press Join.'; }
+if (/^[A-Z0-9]{5}$/.test(hashCode)) { $('code').value = hashCode; $('privBox').classList.remove('hidden'); $('menuMsg').textContent = 'You were invited! Pick a name, then press Join.'; }
+$('bLook').onclick = () => { app.sfx.unlock(); app.sfx.play('click'); openModal('skins'); };
+$('bPriv').onclick = () => { app.sfx.unlock(); app.sfx.play('click'); $('privBox').classList.toggle('hidden'); if (!$('privBox').classList.contains('hidden')) $('code').focus(); };
 
 function menuMsg(t) { $('menuMsg').textContent = t; }
 function hideMenu() { $('menu').classList.add('hidden'); }
@@ -74,18 +77,19 @@ $('sFps').onchange = (e) => { settings.fps = e.target.checked; saveSettings(); }
 
 // ---------------------------------------------------------------- sessions
 function teardown() {
-  app.net?.destroy(); app.net = null;
+  clearTimeout(app.retryT);
+  app.net?.destroy(); app.net = null; app.onFull = null;
   app.client?.dispose(); app.client = null;
   app.server = null;
 }
-function startLocal(code, bots, attract = false) {
+function startLocal(code, bots, attract = false, pub = false, carry = null) {
   teardown();
-  const server = new Server(code);
+  const server = new Server(code, pub);
   const client = new Client(app);
   app.server = server; app.client = client; app.remote = false; app.attract = attract; app.sfx.muted = attract;
   let id = -1;
   app.send = (m) => { if (id >= 0) server.onMessage(id, m); };
-  id = server.join({ name: attract ? 'Spectator' : playerName(), color: myColor, acc: app.acc, spectate: attract }, (m) => client.onMessage(m), false);
+  id = server.join({ name: attract ? 'Spectator' : playerName(), color: myColor, acc: app.acc, spectate: attract, carry }, (m) => { track(m, client); client.onMessage(m); }, false);
   for (let i = 0; i < bots; i++) server.addBot();
   return { server, client, id };
 }
@@ -99,7 +103,7 @@ function startAttract() {
   $('hud').classList.add('hidden');
 }
 function enterGame() {
-  hideMenu(); app.attract = false; app.sfx.muted = false; app.sfx.unlock();
+  hideMenu(); menuMsg(''); app.attract = false; app.sfx.muted = false; app.sfx.unlock();
   $('hud').classList.remove('hidden');
   if (!isTouch) app.ui.toast('Click the game to lock the mouse. Tab opens shop & voting.');
 }
@@ -119,6 +123,55 @@ $('bHost').onclick = () => {
     app.ui.toast(`Room ${c} is open! Share the code or the invite link. Keep this tab open — you are the host.`);
   }, (err) => { app.ui.toast(err + ' — you can still play with bots.'); app.ui.setCode('LOCAL'); });
 };
+// what you own, kept from the last lobby message: if the public room's host leaves, you bring it to the new host
+function track(m, client) {
+  if (m instanceof ArrayBuffer || m.t !== 'lobby') return;
+  const me = m.players.find(p => p.id === client.myId); if (!me) return;
+  app.lastMe = { money: me.money, up: me.up, moves: me.moves, wins: me.wins, kos: me.kos, spent: me.spent,
+    forges: (me.forges || []).map(f => f && { text: f.text, lvl: f.lvl, key: f.key, label: f.label, paid: f.paid }) };
+}
+// ---------------------------------------------------------------- the public online room (Free For All)
+// Everyone who presses Play Online goes to the same room. The first one there hosts it; everyone after joins them.
+// If the host leaves, whoever gets there first becomes the new host and the rest follow, keeping what they had.
+function playOnline(shard = 0, carry = null, tries = 0) {
+  app.sfx.unlock();
+  if (shard >= PUBLIC_CODES.length) { menuMsg('Every online room is full right now. Try again in a bit!'); startAttract(); return; }
+  const code = PUBLIC_CODES[shard];
+  menuMsg(tries || carry ? 'Reconnecting to the online room…' : 'Finding the online room…');
+  const { server } = startLocal(code, 0, false, true, carry);
+  app.firstLobby = true;
+  app.net = new HostNet(server, () => {
+    enterGame(); app.ui.setCode(code);
+    app.ui.toast(carry ? 'You are now hosting the online room. Keep this tab open!' : 'You opened the online room! Everyone who presses Play Online joins you here. Keep this tab open.');
+  }, (err) => { menuMsg(err + ' Playing with bots instead.'); app.net?.destroy(); app.net = null; enterGame(); app.ui.setCode('LOCAL'); },
+  { fixed: true, onTaken: () => joinOnline(shard, carry, tries) });
+}
+function joinOnline(shard, carry, tries) {
+  teardown();
+  app.remote = true; app.attract = false; app.sfx.muted = false;
+  const client = new Client(app);
+  app.client = client; app.firstLobby = true;
+  let entered = false, done = false;
+  // the first of "full", "closed" or "failed" decides what happens next
+  const retry = (next, msg) => { if (done) return; done = true; if (msg) menuMsg(msg); clearTimeout(app.retryT); app.retryT = setTimeout(next, 600 + Math.random() * 1400); };
+  app.onFull = () => retry(() => playOnline(shard + 1, carry, 0), 'That room is full: trying the next one…');
+  app.net = new ClientNet(PUBLIC_CODES[shard], { t: 'hello', name: playerName(), color: myColor, acc: app.acc, carry }, (m) => {
+    if (!entered && !(m instanceof ArrayBuffer) && m.t === 'welcome') { entered = true; enterGame(); }
+    track(m, client); client.onMessage(m);
+  }, () => {
+    // the host left: take the room over (or follow whoever does), with everything you had
+    if (done) return;
+    if (entered) app.ui.toast('The host left: moving the room…');
+    const keep = app.lastMe || carry;
+    retry(() => { $('menu').classList.remove('hidden'); playOnline(shard, keep, 0); }, 'Reconnecting to the online room…');
+  }, (err, type) => {
+    // the host is just leaving (its name is still taken for a moment): try again, then the next room
+    if (tries < 3) retry(() => playOnline(shard, carry, tries + 1), 'Connecting…');
+    else retry(() => playOnline(shard + 1, carry, 0));
+  });
+  app.send = (m) => app.net?.send(m);
+}
+$('bOnline').onclick = () => playOnline();
 $('bJoin').onclick = () => {
   app.sfx.unlock();
   const code = $('code').value.trim().toUpperCase();
