@@ -3,16 +3,17 @@ import * as CANNON from 'cannon-es';
 import * as THREE from 'three';
 import { createWorld, makeCtrl, makeRagdoll, setGroup, makeObjBody, CTRL_FOOT, V3 } from './physics.js';
 import { computePose, makeAnim, ANIM_KEYS, NP } from './character.js';
-import { MAPS } from './maps.js';
+import { MAPS, buildMap } from './maps.js';
 import { Builder } from './builder.js';
-import { G, F, B, OBJ, MODES, CHG_KIND, clamp, lerpAngle, mulberry } from './config.js';
+import { G, F, B, OBJ, MODES, CHG_KIND, THROWABLE, clamp, lerpAngle, mulberry } from './config.js';
 import { botThink, BOT_LEVELS } from './bots.js';
 
 const PART_MASK = G.STATIC | G.CTRL | G.PART | G.OBJ;
 const OBJ_MASK = G.STATIC | G.CTRL | G.PART | G.OBJ;
 const _q0 = new THREE.Quaternion(), _q1 = new THREE.Quaternion();
 const ray = new CANNON.RaycastResult();
-const rf = new V3(), rt = new V3();
+const rf = new V3(), rt = new V3(), _w = new V3(), _n = new V3(), _bv = new V3();
+const RUN = 9.2, JUMP = 9.6; // run speed (m/s) & jump velocity
 
 export class Sim {
   constructor(host, mapId, modeId, seed) {
@@ -23,7 +24,7 @@ export class Sim {
     this.baseGravity = this.def.gravity ?? -22;
     this.world = createWorld(this.baseGravity);
     this.B = new Builder(this.world, null);
-    this.map = this.def.build(this.B, { mode: modeId, rng: this.rng });
+    this.map = buildMap(mapId, this.B, { mode: modeId, rng: this.rng });
     this.traction = this.def.traction ?? 1;
     this.t = 0; this.playT = 0; this.tick = 0;
     this.actors = []; this.objs = []; this.nextObjId = 1; this.respawnQ = [];
@@ -35,7 +36,7 @@ export class Sim {
     this.slowmo = 0; this.lastCount = 4;
     for (const o of this.map.objects) this.spawnObj(o[0], o[1], o[2], o[3], 0, 0, 0, { home: [o[1], o[2], o[3]] });
     this.hillIdx = 0; this.hillT = 0; this.bomb = null; this.bombT = 2; this.bombLeft = 0; this.bombOwner = -1;
-    this.coinT = 0; this.raceEnd = Infinity;
+    this.coinT = 0; this.raceEnd = Infinity; this.dropT = this.lobby ? 4 : 9; this.padCd = {};
     this.map.update?.(1 / 60, 0, this);
   }
   fx(...e) { this.host.fx(e); }
@@ -87,7 +88,7 @@ export class Sim {
       input: { mx: 0, mz: 0, yaw: 0, pitch: 0, b: 0, pressed: 0, released: 0, fp: 0 },
       grounded: false, coyote: 0, jumps: 1, gVel: new V3(), groundBody: null, airT: 0, fallV: 0,
       holding: null, heldBy: null, stun: 0, ragT: 0, escape: 0, heldT: 0, lastHit: null, thrownBy: null, thrownT: -9,
-      cd: { grab: 0, push: 0, dash: 0, kick: 0, clap: 0, pound: 0 }, chg: null, chgT: 0,
+      cd: { grab: 0, push: 0, dash: 0, kick: 0, clap: 0, pound: 0, hang: 0, slide: 0, wj: 0 }, chg: null, chgT: 0, hang: null, hangT: 0, slideT: 0, climbT: 0,
       pushT: 0, kickT: 0, kickC: 0, poundT: 0, clapT: 0, dashT: 0, knockT: 0, prot: 2, swingA: 0, fire: 0,
       score: 0, cp: 0, lap: 0, respawnT: 0, out: false, inHill: false, ai: {},
     };
@@ -128,7 +129,7 @@ export class Sim {
     a.ctrl.position.set(p[0] + (this.rng() - 0.5) * 0.4, p[1] + CTRL_FOOT + 0.15, p[2] + (this.rng() - 0.5) * 0.4);
     a.ctrl.velocity.set(0, 0, 0);
     setGroup(a.parts, G.PART, PART_MASK);
-    Object.assign(a, { state: 'stand', stun: 0, holding: null, heldBy: null, chg: null, pushT: 0, kickT: 0, poundT: 0, dashT: 0, clapT: 0, knockT: 0, prot: 2, blend: 0, fire: 0, lastHit: null });
+    Object.assign(a, { state: 'stand', stun: 0, holding: null, heldBy: null, chg: null, hang: null, slideT: 0, pushT: 0, kickT: 0, poundT: 0, dashT: 0, clapT: 0, knockT: 0, prot: 2, blend: 0, fire: 0, lastHit: null });
     const c = this.map.center;
     a.yaw = Math.atan2(c[0] - p[0], c[1] - p[2]);
     if (Math.hypot(c[0] - p[0], c[1] - p[2]) < 0.5) a.yaw = 0;
@@ -158,6 +159,7 @@ export class Sim {
     for (const a of this.actors) if (a.bot && (a.state === 'stand' || a.state === 'rag')) botThink(this, a, dt);
     for (const a of this.actors) this.updateActor(a, dt, frozen);
     this.updateObjs(dt);
+    if (this.phase === 'play') this.envUpdate(dt);
     try { this.world.step(dt); } catch (e) { this.recover(e); }
     this.sanitize();
     this.processHits();
@@ -196,10 +198,11 @@ export class Sim {
 
   updateStand(a, dt, frozen) {
     const c = a.ctrl, v = c.velocity, inp = a.input;
+    if (a.hang) return this.updateHang(a, dt, frozen);
     let mx = frozen ? 0 : inp.mx, mz = frozen ? 0 : inp.mz;
     const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
     const charging = !!a.chg;
-    const spd = 6.4 * (1 + 0.07 * this.up(a, 'spd')) * (a.holding ? 0.85 : 1) * (charging ? 0.55 : 1);
+    const spd = RUN * (1 + 0.07 * this.up(a, 'spd')) * (a.holding ? 0.85 : 1) * (charging ? 0.6 : 1);
     const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
     if (a.dashT > 0) {
       a.dashT -= dt;
@@ -218,23 +221,47 @@ export class Sim {
         }
       }
       if (a.kickT <= 0) { this.ragdollify(a, -fx * 2, 2, -fz * 2, 0.6); return; }
+    } else if (a.slideT > 0) {
+      // slide tackle: keep momentum, trip anyone standing in the way
+      a.slideT -= dt;
+      const f = 1 - Math.exp(-(a.grounded ? 1.6 : 0.3) * dt);
+      v.x -= (v.x - a.gVel.x) * f; v.z -= (v.z - a.gVel.z) * f;
+      const hs = Math.hypot(v.x - a.gVel.x, v.z - a.gVel.z), dx = hs > 0.1 ? (v.x - a.gVel.x) / hs : fx, dz = hs > 0.1 ? (v.z - a.gVel.z) / hs : fz;
+      for (const o of this.actors) {
+        if (o === a || o.state !== 'stand' || o.prot > 0) continue;
+        const op = o.ctrl.position;
+        if (Math.hypot(op.x - c.position.x, op.z - c.position.z) < 1.15 && Math.abs(op.y - c.position.y) < 1.2) {
+          const pw = (6 + hs * 0.5) * (1 + 0.12 * this.up(a, 'str')) * (a.bot ? (BOT_LEVELS[this.host.botLevel] || BOT_LEVELS.normal).power : 1);
+          this.knock(o, dx * pw, 6.5, dz * pw, a.id, 1.5, true);
+          if (o.state === 'rag') for (const p of o.parts) p.angularVelocity.set(-dz * 9, 0, dx * 9);
+          this.fx('trip', op.x, op.y, op.z);
+        }
+      }
+      if (hs < 3) a.slideT = 0;
     } else {
       const trac = a.grounded ? this.traction * (a.groundBody?.ud?.traction ?? 1) : 1;
-      const w = this.map.wind;
+      const w = frozen ? null : this.map.wind;
       const gx = a.grounded ? a.gVel.x : 0, gz = a.grounded ? a.gVel.z : 0;
       const tx = mx * spd + gx + (w ? w.x : 0), tz = mz * spd + gz + (w ? w.z : 0);
-      let k = a.grounded ? 14 * trac : 4;
+      let k = a.grounded ? 17 * trac : 6.5;
       if (a.knockT > 0) k *= 0.2;
       const f = 1 - Math.exp(-k * dt);
-      v.x += (tx - v.x) * f; v.z += (tz - v.z) * f;
+      if (a.climbT > 0) { a.climbT -= dt; v.x = a.climbD[0]; v.z = a.climbD[1]; if (a.grounded && a.climbT < 0.45) a.climbT = 0; } // carry over the lip
+      else { v.x += (tx - v.x) * f; v.z += (tz - v.z) * f; }
     }
     a.knockT -= dt;
     if (a.grounded) { a.coyote = 0.12; a.jumps = 1; a.airT = 0; } else { a.coyote -= dt; a.airT += dt; }
     if (!frozen && (inp.pressed & B.JUMP)) {
-      const jv = 8.6 * (1 + 0.08 * this.up(a, 'jmp'));
+      const jv = JUMP * (1 + 0.08 * this.up(a, 'jmp'));
+      let wall;
       if (a.grounded || a.coyote > 0) {
-        v.y = jv + Math.max(0, a.gVel.y); a.coyote = 0; a.grounded = false;
+        v.y = jv + Math.max(0, a.gVel.y); a.coyote = 0; a.grounded = false; a.slideT = 0;
         this.fx('jump', c.position.x, c.position.y - CTRL_FOOT, c.position.z);
+      } else if (a.cd.wj <= 0 && a.airT > 0.12 && (wall = this.wallNear(a, mx, mz))) {
+        // wall jump: kick off whatever wall you're touching
+        a.cd.wj = 0.3; a.yaw = Math.atan2(wall.x, wall.z);
+        v.set(wall.x * 8.5 + mx * 2, jv * 0.95, wall.z * 8.5 + mz * 2);
+        this.fx('walljump', c.position.x - wall.x * 0.4, c.position.y, c.position.z - wall.z * 0.4);
       } else if (this.has(a, 'djump') && a.jumps > 0) {
         a.jumps = 0; v.y = jv * 0.95; this.fx('djump', c.position.x, c.position.y - CTRL_FOOT, c.position.z);
       }
@@ -243,7 +270,7 @@ export class Sim {
     const aim = charging || a.holding || inp.fp;
     let ty = a.yaw;
     if (aim) ty = inp.yaw; else if (mx * mx + mz * mz > 0.01) ty = Math.atan2(mx, mz);
-    if (a.kickT <= 0 && a.dashT <= 0) a.yaw = lerpAngle(a.yaw, ty, 1 - Math.exp(-14 * dt));
+    if (a.kickT <= 0 && a.dashT <= 0 && a.slideT <= 0) a.yaw = lerpAngle(a.yaw, ty, 1 - Math.exp(-14 * dt));
     if (!frozen) this.actions(a, dt, inp);
     if (a.poundT > 0) {
       a.poundT -= dt;
@@ -263,6 +290,7 @@ export class Sim {
   actions(a, dt, inp) {
     // grab (hold) / drop (release)
     if (inp.b & B.GRAB) {
+      if (!a.holding && !a.grounded && a.cd.hang <= 0 && a.ctrl.velocity.y < 7 && this.tryHang(a)) return;
       if (!a.holding && a.cd.grab <= 0) { this.tryGrab(a); a.cd.grab = 0.12; }
     } else if (a.holding && !(a.holding.kind === 'o' && a.holding.o.type === 'bomb')) this.release(a, 0, true);
     // throw / push (hold to charge)
@@ -280,11 +308,21 @@ export class Sim {
     if (this.has(a, 'clap') && (inp.pressed & B.CLAP) && a.cd.clap <= 0 && !a.chg) { a.chg = 'clap'; a.chgT = 0; }
     if (a.chg === 'clap') { a.chgT += dt; if (!(inp.b & B.CLAP)) { this.clap(a, Math.min(1, a.chgT / 1.0)); a.chg = null; } }
     if (this.has(a, 'dash') && (inp.pressed & B.DASH) && a.cd.dash <= 0) {
-      a.cd.dash = 1.8; a.dashT = 0.24;
+      a.cd.dash = 1.5; a.dashT = 0.24; a.slideT = 0;
       let dx = inp.mx, dz = inp.mz; const l = Math.hypot(dx, dz);
       if (l < 0.2) { dx = Math.sin(a.yaw); dz = Math.cos(a.yaw); } else { dx /= l; dz /= l; a.yaw = Math.atan2(dx, dz); }
-      a.ctrl.velocity.set(dx * 19, Math.max(a.ctrl.velocity.y, 2), dz * 19);
+      a.ctrl.velocity.set(dx * 23, Math.max(a.ctrl.velocity.y, 2), dz * 23);
       const p = a.ctrl.position; this.fx('dash', p.x, p.y, p.z, a.yaw);
+    }
+    if ((inp.pressed & B.POUND) && a.grounded && a.cd.slide <= 0 && !a.holding && !a.chg && a.dashT <= 0) {
+      const v = a.ctrl.velocity, hs = Math.hypot(v.x - a.gVel.x, v.z - a.gVel.z);
+      if (hs > 3) {
+        const sp = Math.max(hs + 3.5, 13) * (1 + 0.05 * this.up(a, 'spd'));
+        a.cd.slide = 1.0; a.slideT = 0.7;
+        v.x = a.gVel.x + (v.x - a.gVel.x) / hs * sp; v.z = a.gVel.z + (v.z - a.gVel.z) / hs * sp;
+        a.yaw = Math.atan2(v.x - a.gVel.x, v.z - a.gVel.z);
+        const p = a.ctrl.position; this.fx('slide', p.x, p.y - CTRL_FOOT, p.z);
+      }
     }
     if (this.has(a, 'pound') && (inp.pressed & B.POUND) && !a.grounded && a.airT > 0.08 && a.cd.pound <= 0 && a.poundT <= 0) {
       a.cd.pound = 2.5; a.poundT = 2;
@@ -375,7 +413,7 @@ export class Sim {
     const str = this.up(a, 'str');
     const swing = h.kind === 'p' && this.has(a, 'swing') && charge > 0.3 ? 1.5 : 1;
     const yeet = this.has(a, 'yeet') && charge > 0.95 ? 1.4 : 1;
-    let pw = gentle ? 2.2 : (7 + 17 * charge) * (1 + 0.15 * str) * swing * yeet;
+    let pw = gentle ? 2.2 : (8 + 20 * charge) * (1 + 0.15 * str) * swing * yeet;
     if (a.bot) pw *= (BOT_LEVELS[this.host.botLevel] || BOT_LEVELS.normal).power;
     const cv = a.state === 'stand' ? a.ctrl.velocity : a.parts[1].velocity;
     if (h.kind === 'p') {
@@ -402,9 +440,9 @@ export class Sim {
   }
 
   push(a, c) {
-    a.pushT = 0.25; a.cd.push = 0.35;
+    a.pushT = 0.25; a.cd.push = 0.3;
     const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw), cp = a.ctrl.position;
-    const range = 2.0 + 0.6 * c, pw = (7 + 13 * c) * (1 + 0.15 * this.up(a, 'str')) * (a.bot ? (BOT_LEVELS[this.host.botLevel] || BOT_LEVELS.normal).power : 1);
+    const range = 2.1 + 0.7 * c, pw = (8 + 15 * c) * (1 + 0.15 * this.up(a, 'str')) * (a.bot ? (BOT_LEVELS[this.host.botLevel] || BOT_LEVELS.normal).power : 1);
     this.fx('push', cp.x + fx * 0.8, cp.y + 0.4, cp.z + fz * 0.8, a.yaw, c);
     const bombHeld = a.holding?.kind === 'o' && a.holding.o.type === 'bomb';
     for (const o of this.actors) {
@@ -467,7 +505,7 @@ export class Sim {
     const mag = Math.hypot(vx, vy, vz);
     if (o.state === 'stand') {
       const thr = 9 + 2.4 * this.up(o, 'bal');
-      if (!force && mag < thr) {
+      if (!force && mag < thr && !o.hang) {
         o.ctrl.velocity.x += vx * 0.75; o.ctrl.velocity.y = Math.max(o.ctrl.velocity.y, vy * 0.5 + 1.5); o.ctrl.velocity.z += vz * 0.75;
         o.knockT = 0.35; const p = o.ctrl.position; this.fx('bump', p.x, p.y + 0.4, p.z, mag);
         return;
@@ -484,7 +522,7 @@ export class Sim {
   ragdollify(o, vx, vy, vz, stun) {
     if (o.state !== 'stand') return;
     if (o.holding) this.release(o, 0, true);
-    o.chg = null; o.kickT = 0; o.dashT = 0; o.poundT = 0;
+    o.chg = null; o.kickT = 0; o.dashT = 0; o.poundT = 0; o.slideT = 0; o.hang = null; o.climbT = 0;
     const cv = o.ctrl.velocity;
     for (let i = 0; i < NP; i++) {
       const p = o.parts[i];
@@ -506,6 +544,8 @@ export class Sim {
     o.stun -= dt * (1 + 0.1 * this.up(o, 'bal'));
     const w = this.map.wind;
     if (w && (w.x || w.z)) for (const p of o.parts) { p.velocity.x += w.x * 3 * dt; p.velocity.z += w.z * 3 * dt; }
+    // clutch save: hold grab while flying past a ledge to catch it
+    if ((o.input.b & B.GRAB) && o.ragT > 0.3 && o.cd.hang <= 0 && (this.tick & 1) && this.tryHangRag(o)) return;
     if (o.stun > 0) return;
     const h = o.parts[0];
     if (h.velocity.length() < 1.8 || o.ragT > 7) {
@@ -523,7 +563,7 @@ export class Sim {
     this.setRag(o, false); this.setCtrl(o, true);
     o.ctrl.position.set(h.x, gy + CTRL_FOOT + 0.05, h.z);
     o.ctrl.velocity.set(0, 0, 0);
-    o.state = 'stand'; o.prot = 0.6; o.knockT = 0; o.fire = 0; o.grounded = true;
+    o.state = 'stand'; o.prot = 0.6; o.knockT = 0; o.fire = 0; o.grounded = true; o.hang = null; o.slideT = 0;
   }
 
   // ---------------------------------------------------------------- collisions
@@ -538,7 +578,7 @@ export class Sim {
         const d = OBJ[ob.type];
         if (d.explode) { if (d.explode >= 2 || (ob.armed && h.imp > 3)) this.boomQ.push(ob); continue; }
         if (ob.type === 'bomb') { this.catchBomb(a, ob); continue; }
-        if (h.imp > d.knockV) {
+        if (h.imp > d.knockV && b.velocity.length() > d.knockV * 0.85) {
           const v = b.velocity, m = clamp(d.mass / 25, 0.5, 1.4);
           const by = ob.thrower != null && this.t - ob.thrownT < 5 ? ob.thrower : null;
           this.knock(a, v.x * d.k * m, Math.max(3, v.y * 0.4 + 3), v.z * d.k * m, by, 1.5, d.k * m * h.imp > 7);
@@ -550,7 +590,7 @@ export class Sim {
       } else if (ud.kind === 'part') {
         const o = ud.actor; if (o === a || o.heldBy) continue;
         if (o.thrownBy === a.id && this.t - o.thrownT < 0.5) continue;
-        if (h.imp > 6.5) {
+        if (h.imp > 6.5 && b.velocity.length() > 7) {
           const v = b.velocity;
           const by = o.thrownBy != null && this.t - o.thrownT < 4 ? o.thrownBy : (o.lastHit && this.t - o.lastHit.t < 4 ? o.lastHit.by : null);
           this.knock(a, v.x * 0.65, 4, v.z * 0.65, by === a.id ? null : by, 1.6, true);
@@ -694,6 +734,7 @@ export class Sim {
   }
   kill(a, cause) {
     if (a.holding) this.release(a, 0, true);
+    a.hang = null; a.slideT = 0;
     if (a.heldBy) { const h = a.heldBy; h.holding = null; a.heldBy = null; }
     const p = a.state === 'stand' ? a.ctrl.position : a.parts[0].position;
     this.fx('die', p.x, Math.max(p.y, this.map.killY(this.playT)), p.z, cause, a.id);
@@ -886,10 +927,10 @@ export class Sim {
   // ---------------------------------------------------------------- pose / animation
   animTarget(a, dt) {
     const T = a.tgt, t = this.t, v = a.ctrl.velocity;
-    const hs = Math.hypot(v.x - a.gVel.x, v.z - a.gVel.z), w = clamp(hs / 6.5, 0, 1);
-    if (a.grounded) a.phase += dt * hs * 1.75;
+    const hs = Math.hypot(v.x - a.gVel.x, v.z - a.gVel.z), w = clamp(hs / 8.5, 0, 1);
+    if (a.grounded) a.phase += dt * (hs * 1.35 + (hs > 0.5 ? 2 : 0));
     const s = Math.sin(a.phase), c = Math.cos(a.phase);
-    T.lean = 0.12 * w; T.roll = 0; T.crouch = 0; T.head = 0; T.twist = 0;
+    T.lean = 0.2 * w; T.roll = 0; T.crouch = 0; T.head = 0; T.twist = 0;
     T.bob = Math.abs(s) * 0.07 * w + (w < 0.1 ? Math.sin(t * 2.2) * 0.012 : 0);
     T.lLx = s * 0.85 * w; T.lRx = -s * 0.85 * w; T.lLz = 0.02; T.lRz = 0.02;
     T.lLk = Math.max(0, c) * 1.1 * w + 0.05; T.lRk = Math.max(0, -c) * 1.1 * w + 0.05;
@@ -912,6 +953,12 @@ export class Sim {
     if (a.kickT > 0) { T.lean = -1.15; T.lLx = -1.5; T.lRx = -1.3; T.lLk = 0; T.lRk = 0.2; T.aLx = T.aRx = 0.9; T.aLz = T.aRz = 0.9; }
     if (a.poundT > 0) { T.lean = 0.5; T.lLx = T.lRx = -1.5; T.lLk = T.lRk = 2.0; T.aLx = T.aRx = -1.0; T.aLe = T.aRe = 1.6; T.crouch = 0.3; }
     if (a.dashT > 0) { T.lean = 0.8; T.aLx = T.aRx = 1.4; T.aLz = T.aRz = 0.25; T.aLe = T.aRe = 0.1; }
+    if (a.slideT > 0) { T.lean = -0.75; T.crouch = 0.45; T.lLx = T.lRx = -1.35; T.lLk = 0.1; T.lRk = 0.6; T.aLx = T.aRx = -0.4; T.aLz = T.aRz = 0.9; T.aLe = T.aRe = 0.2; T.bob = 0; }
+    if (a.hang) {
+      const sw = Math.sin(t * 3 + a.id) * 0.12;
+      T.lean = 0.05; T.crouch = 0; T.bob = 0; T.head = -0.35; T.aLx = T.aRx = -3.0; T.aLz = T.aRz = 0.18; T.aLe = T.aRe = 0.15;
+      T.lLx = 0.15 + sw; T.lRx = 0.1 - sw; T.lLk = 0.35; T.lRk = 0.25;
+    }
     if (this.phase === 'end' && this.winner === a.id) { T.aLx = -3.0 + Math.sin(t * 10) * 0.3; T.aRx = -3.0 + Math.cos(t * 10) * 0.3; T.aLz = T.aRz = 0.4; T.head = -0.3; }
   }
   updatePose(a, dt) {
@@ -936,6 +983,136 @@ export class Sim {
         a.Q[i * 4] = p.quaternion.x; a.Q[i * 4 + 1] = p.quaternion.y; a.Q[i * 4 + 2] = p.quaternion.z; a.Q[i * 4 + 3] = p.quaternion.w;
       }
     }
+  }
+
+  // ---------------------------------------------------------------- ledges & walls
+  // horizontal probe for a climbable wall. returns the hit (body, point, outward normal) or null
+  wallProbe(x, y, z, dx, dz, reach) {
+    rf.set(x, y, z); rt.set(x + dx * reach, y, z + dz * reach); ray.reset();
+    this.world.raycastClosest(rf, rt, { collisionFilterMask: G.STATIC, skipBackfaces: true }, ray);
+    if (!ray.hasHit) return null;
+    const n = ray.hitNormalWorld; if (Math.abs(n.y) > 0.6) return null;
+    const l = Math.hypot(n.x, n.z) || 1;
+    return { body: ray.body, x: ray.hitPointWorld.x, z: ray.hitPointWorld.z, nx: n.x / l, nz: n.z / l };
+  }
+  // find a ledge top in front of a body whose grab-center is at (x,y,z): hands reach roughly y-0.3 .. y+1.3
+  ledgeProbe(x, y, z, dx, dz) {
+    let w = null;
+    for (const hy of [y + 0.55, y - 0.2]) if ((w = this.wallProbe(x, hy, z, dx, dz, 1.0))) break;
+    if (!w) return null;
+    const px = w.x - w.nx * 0.22, pz = w.z - w.nz * 0.22;
+    rf.set(px, y + 1.45, pz); rt.set(px, y - 0.45, pz); ray.reset();
+    this.world.raycastClosest(rf, rt, { collisionFilterMask: G.STATIC, skipBackfaces: true }, ray);
+    if (!ray.hasHit || ray.hitNormalWorld.y < 0.7) return null;
+    const ly = ray.hitPointWorld.y;
+    if (ly < y - 0.35 || ly > y + 1.35) return null;
+    // need some headroom above the ledge so we can climb onto it
+    rf.set(px, ly + 0.15, pz); rt.set(px, ly + 1.6, pz); ray.reset();
+    this.world.raycastClosest(rf, rt, { collisionFilterMask: G.STATIC }, ray);
+    if (ray.hasHit) return null;
+    const b = w.body;
+    _w.set(w.x, ly, w.z); _n.set(w.nx, 0, w.nz);
+    const lp = new V3(), ln = new V3();
+    b.pointToLocalFrame(_w, lp); b.vectorToLocalFrame(_n, ln);
+    return { body: b, lp, ln };
+  }
+  wallNear(a, mx, mz) {
+    const p = a.ctrl.position, dirs = [[Math.sin(a.yaw), Math.cos(a.yaw)]];
+    if (mx * mx + mz * mz > 0.04) dirs.unshift([mx, mz]);
+    for (const [dx, dz] of dirs) { const l = Math.hypot(dx, dz); const w = this.wallProbe(p.x, p.y, p.z, dx / l, dz / l, 0.75); if (w) return { x: w.nx, z: w.nz }; }
+    return null;
+  }
+  startHang(a, h) {
+    a.hang = h; a.hangT = 0; a.chg = null; a.slideT = 0; a.dashT = 0; a.poundT = 0; a.kickT = 0;
+    const b = h.body; b.pointToWorldFrame(h.lp, _w);
+    this.fx('ledge', _w.x, _w.y, _w.z, a.id);
+    return true;
+  }
+  tryHang(a) {
+    const p = a.ctrl.position, v = a.ctrl.velocity, inp = a.input;
+    const dirs = [[Math.sin(a.yaw), Math.cos(a.yaw)]];
+    if (inp.mx * inp.mx + inp.mz * inp.mz > 0.04) dirs.unshift([inp.mx, inp.mz]);
+    const hs = Math.hypot(v.x, v.z); if (hs > 1) dirs.push([v.x / hs, v.z / hs]);
+    for (const [dx, dz] of dirs) {
+      const l = Math.hypot(dx, dz), h = this.ledgeProbe(p.x, p.y, p.z, dx / l, dz / l);
+      if (h) return this.startHang(a, h);
+    }
+    return false;
+  }
+  tryHangRag(o) {
+    const ch = o.parts[1], v = ch.velocity, sp = v.length();
+    if (sp > 17) return false; // way too fast to catch anything
+    const hs = Math.hypot(v.x, v.z), base = hs > 0.8 ? Math.atan2(v.x, v.z) : this.t * 3;
+    for (const da of [0, 1.2, -1.2, Math.PI]) {
+      const an = base + da, h = this.ledgeProbe(ch.position.x, ch.position.y - 0.3, ch.position.z, Math.sin(an), Math.cos(an));
+      if (!h) continue;
+      // back to the controller, hanging from the ledge
+      o.bP.set(o.P); o.bQ.set(o.Q); o.blend = 1;
+      this.setRag(o, false); this.setCtrl(o, true);
+      o.ctrl.position.set(ch.position.x, ch.position.y - 0.35, ch.position.z); o.ctrl.velocity.set(v.x * 0.3, Math.max(-2, v.y * 0.3), v.z * 0.3);
+      o.state = 'stand'; o.stun = 0; o.prot = 0; o.knockT = 0; o.fire = 0; o.grounded = false;
+      const n = h.body.vectorToWorldFrame(h.ln, _n); o.yaw = Math.atan2(-n.x, -n.z);
+      this.startHang(o, h);
+      this.fx('clutch', ch.position.x, ch.position.y, ch.position.z, o.id);
+      return true;
+    }
+    return false;
+  }
+  updateHang(a, dt, frozen) {
+    const h = a.hang, b = h.body, c = a.ctrl, inp = a.input;
+    if (!b.world) { a.hang = null; a.cd.hang = 0.3; return; }
+    b.pointToWorldFrame(h.lp, _w); b.vectorToWorldFrame(h.ln, _n);
+    const nl = Math.hypot(_n.x, _n.z) || 1, nx = _n.x / nl, nz = _n.z / nl;
+    let bvx = 0, bvy = 0, bvz = 0;
+    if (b.type !== CANNON.Body.STATIC) { b.getVelocityAtWorldPoint(_w, _bv); bvx = _bv.x; bvy = _bv.y; bvz = _bv.z; }
+    const tx = _w.x + nx * 0.45, ty = _w.y - 1.2, tz = _w.z + nz * 0.45, p = c.position;
+    c.velocity.set((tx - p.x) * 14 + bvx, (ty - p.y) * 14 + bvy, (tz - p.z) * 14 + bvz);
+    a.yaw = lerpAngle(a.yaw, Math.atan2(-nx, -nz), 1 - Math.exp(-16 * dt));
+    a.grounded = false; a.airT = 0.3; a.jumps = 1; a.hangT += dt; a.fallV = 0;
+    if (frozen) return;
+    const grip = this.up(a, 'grip');
+    const away = inp.mx * nx + inp.mz * nz;
+    if (inp.pressed & B.JUMP) {
+      a.hang = null; a.cd.hang = 0.45;
+      if (away > 0.55) { c.velocity.set(nx * 8 + bvx, JUMP * 0.95 + bvy, nz * 8 + bvz); a.yaw = Math.atan2(nx, nz); this.fx('walljump', _w.x, _w.y - 0.6, _w.z); }
+      else { a.climbT = 0.6; a.climbD = [-nx * 3 + bvx, -nz * 3 + bvz]; c.velocity.set(-nx * 3.0 + bvx, Math.sqrt(2 * Math.abs(this.world.gravity.y) * 2.6) + Math.max(0, bvy), -nz * 3.6 + bvz); this.fx('climb', _w.x, _w.y, _w.z, a.id); }
+      return;
+    }
+    if (!(inp.b & B.GRAB) || a.hangT > 5 + 0.8 * grip || (inp.pressed & B.POUND)) {
+      a.hang = null; a.cd.hang = 0.4; c.velocity.set(nx * 1.5 + bvx, bvy, nz * 1.5 + bvz);
+      if (a.hangT > 5 + 0.8 * grip) this.fx('slipoff', _w.x, _w.y, _w.z);
+    }
+  }
+
+  // ---------------------------------------------------------------- launch pads & sky drops
+  envUpdate(dt) {
+    const pads = this.map.pads;
+    if (pads && pads.length) for (const a of this.actors) {
+      if (a.state !== 'stand' || a.hang || (this.padCd[a.id] || 0) > this.t) continue;
+      const p = a.ctrl.position;
+      for (const pd of pads) {
+        const w = this.map.xform ? this.map.xform(pd) : pd;
+        if (Math.hypot(p.x - w[0], p.z - w[2]) < 1.35 && Math.abs(p.y - CTRL_FOOT - w[1]) < 0.7) {
+          const v = a.ctrl.velocity, f = pd[4] || 0;
+          v.y = pd[3]; v.x += Math.sin(a.yaw) * f; v.z += Math.cos(a.yaw) * f;
+          a.grounded = false; a.slideT = 0; this.padCd[a.id] = this.t + 0.6;
+          this.fx('pad', w[0], w[1] + 0.2, w[2]); break;
+        }
+      }
+    }
+    if (this.modeId === 'gold') return;
+    this.dropT -= dt;
+    if (this.dropT > 0) return;
+    this.dropT = (this.lobby ? 5 : 8) + this.rng() * 6;
+    if (this.objs.filter(o => o.home === null && !OBJ[o.type].explode).length > 14 || this.objs.length > 50) return;
+    const pts = [...this.map.spawns, ...this.map.hills], s = pts[Math.floor(this.rng() * pts.length)];
+    const loc = [s[0] + (this.rng() - 0.5) * 6, s[1], s[2] + (this.rng() - 0.5) * 6];
+    const w = this.map.xform ? this.map.xform(loc) : loc;
+    let type = THROWABLE[Math.floor(this.rng() * THROWABLE.length)];
+    if (type === 'tnt' && this.rng() < 0.5) type = 'crate';
+    const n = type === 'banana' || type === 'duck' || type === 'fish' ? 3 : 1;
+    for (let i = 0; i < n; i++) this.spawnObj(type, w[0] + (i - 1) * 0.8, w[1] + 24 + i, w[2], 0, -10, 0, { life: 40 });
+    this.fx('drop', w[0], w[1], w[2]);
   }
 
   // ---------------------------------------------------------------- network
@@ -970,7 +1147,7 @@ export class Sim {
       dv.setUint16(o, this.flags(a)); o += 2;
       const ct = a.chg ? Math.min(1, a.chgT / (a.chg === 'throw' ? 1.1 : a.chg === 'push' ? 0.9 : a.chg === 'kick' ? 0.8 : 1)) : 0;
       dv.setUint8(o, Math.round(ct * 255)); o += 1;
-      dv.setUint8(o, (a.fire > 0 ? 1 : 0) | (a.inHill ? 2 : 0)); o += 1;
+      dv.setUint8(o, (a.fire > 0 ? 1 : 0) | (a.inHill ? 2 : 0) | (a.slideT > 0 ? 4 : 0) | (a.hang ? 8 : 0)); o += 1;
       for (let i = 0; i < NP; i++) {
         i16(a.P[i * 3] * 100); i16(a.P[i * 3 + 1] * 100); i16(a.P[i * 3 + 2] * 100);
         i16(a.Q[i * 4] * 32767); i16(a.Q[i * 4 + 1] * 32767); i16(a.Q[i * 4 + 2] * 32767); i16(a.Q[i * 4 + 3] * 32767);

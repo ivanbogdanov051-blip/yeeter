@@ -62,7 +62,13 @@ export class Builder {
     this.world = world; this.scene = scene; this.vis = !!scene; this.phys = !!world; this.low = low;
     this.root = scene ? new THREE.Group() : null;
     if (scene) scene.add(this.root);
-    this.mats = {}; this.bodies = []; this.geos = []; this.tex = [];
+    this.mats = {}; this.bodies = []; this.geos = []; this.tex = []; this.solids = [];
+    this.s = 1; // horizontal map scale: x/z positions and footprints grow, heights stay (so jumps still work)
+  }
+  // scale a tilt angle around a horizontal axis: keeps the rise, stretches the run
+  tilt(len, th, axisHorizontalAfter) {
+    const s = this.s, sn = Math.sin(th), cs = Math.cos(th);
+    return axisHorizontalAfter ? [len * Math.hypot(cs, s * sn), Math.atan2(s * sn, cs)] : [len * Math.hypot(sn, s * cs), Math.atan2(sn, s * cs)];
   }
   mat(o) {
     if (o.material) return o.material;
@@ -93,6 +99,7 @@ export class Builder {
     m.castShadow = o.cast ?? !this.low;
     m.receiveShadow = o.recv ?? true;
     (o.comp?.group || o.parent || this.root).add(m);
+    if (!o.noPhys && !o.kin && !(o.opacity < 1)) this.solids.push(m);
     return m;
   }
   body(shape, o, x, y, z) {
@@ -117,6 +124,13 @@ export class Builder {
   }
   box(w, h, d, x, y, z, o = {}) {
     let mesh = null, body = null;
+    const s = this.s;
+    if (s !== 1) {
+      x *= s; z *= s;
+      if (o.rx && !o.rz && !o.ry) { const [l, t] = this.tilt(d, o.rx, false); d = l; o = { ...o, rx: t }; w *= s; }
+      else if (o.rz && !o.rx && !o.ry) { const [l, t] = this.tilt(w, o.rz, false); w = l; o = { ...o, rz: t }; d *= s; }
+      else { w *= s; d *= s; }
+    }
     if (this.vis && !o.noVis) {
       if (o.tex && !o.rep && o.texScale !== 0) o = { ...o, rep: [Math.max(1, Math.round(w / (o.texScale || 3))), Math.max(1, Math.round(d / (o.texScale || 3)))] };
       mesh = this.mesh(new THREE.BoxGeometry(w, h, d), o, x, y, z);
@@ -126,6 +140,13 @@ export class Builder {
   }
   cyl(rt, rb, h, x, y, z, o = {}) {
     let mesh = null, body = null;
+    const s = this.s;
+    if (s !== 1) {
+      x *= s; z *= s;
+      if (o.rx) { const [l, t] = this.tilt(h, o.rx, true); h = l; o = { ...o, rx: t }; }
+      else if (o.rz) { const [l, t] = this.tilt(h, o.rz, true); h = l; o = { ...o, rz: t }; }
+      else { rt *= s; rb *= s; }
+    }
     const seg = o.seg || 16;
     if (this.vis && !o.noVis) mesh = this.mesh(new THREE.CylinderGeometry(rt, rb, h, o.vseg || seg * 2, 1, !!o.open), o, x, y, z);
     if (this.phys && !o.noPhys) body = this.body(new CANNON.Cylinder(rt, rb, h, seg), o, x, y, z);
@@ -133,6 +154,7 @@ export class Builder {
   }
   sphere(r, x, y, z, o = {}) {
     let mesh = null, body = null;
+    if (this.s !== 1) { x *= this.s; z *= this.s; }
     if (this.vis && !o.noVis) mesh = this.mesh(o.ico ? new THREE.IcosahedronGeometry(r, o.ico) : new THREE.SphereGeometry(r, 20, 14), o, x, y, z);
     if (this.phys && !o.noPhys) body = this.body(new CANNON.Sphere(r), o, x, y, z);
     return { mesh, body };

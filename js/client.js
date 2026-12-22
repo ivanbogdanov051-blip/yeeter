@@ -1,13 +1,14 @@
 // Client view: receives snapshots/events (from network or local host), interpolates and renders everything.
 import * as THREE from 'three';
 import { CharacterView, NP } from './character.js';
-import { MAPS } from './maps.js';
+import { MAPS, buildMap } from './maps.js';
 import { Builder, makeTex } from './builder.js';
 import { FX } from './fx.js';
 import { F, OBJ_BY_ID, OBJ, MOVES, mulberry } from './config.js';
 
 const tq = new THREE.Quaternion(), tq2 = new THREE.Quaternion(), tv = new THREE.Vector3(), tv2 = new THREE.Vector3();
-const UPV = new THREE.Vector3(0, 1, 0);
+const UPV = new THREE.Vector3(0, 1, 0), tv3 = new THREE.Vector3(), tv4 = new THREE.Vector3();
+const camRay = new THREE.Raycaster();
 
 function decode(buf) {
   const dv = new DataView(buf); let o = 0;
@@ -88,6 +89,7 @@ export class Client {
     this.snaps = []; this.fxq = []; this.off = null; this.delay = app.remote ? 0.11 : 0.025;
     this.myId = -1; this.players = new Map(); this.lobby = null; this.hud = null;
     this.camT = new THREE.Vector3(0, 2, 0); this.shake = 0; this.spectate = null;
+    this.fpB = 0; this.fpPos = new THREE.Vector3(); this.camDist = 6; this.canGrab = false;
     this.texts = []; this.vstate = new Map();
     this.lastSend = 0; this.lastInput = '';
     this.markers = [];
@@ -134,7 +136,7 @@ export class Client {
     this.mapId = mapId; this.mode = mode; this.isLobby = lobby;
     this.def = MAPS[mapId];
     this.B = new Builder(null, this.scene, this.engine.q.low);
-    this.inst = this.def.build(this.B, { mode, rng: mulberry(1) });
+    this.inst = buildMap(mapId, this.B, { mode, rng: mulberry(1) });
     this.engine.applyTheme(this.def.theme);
     this.hud = null; this.spectate = null;
     const xf = (p) => this.inst.xform ? this.inst.xform(p) : p;
@@ -227,6 +229,7 @@ export class Client {
     while (this.fxq.length && this.fxq[0][0] <= rtick + 1) this.event(this.fxq.shift()[1]);
     if (this.fxq.length > 400) this.fxq.splice(0, this.fxq.length - 400);
     this.updateMarkers();
+    this.updateGrabHint(b);
     this.updateCamera(dt);
     this.sendInput(now);
     this.updateTexts();
@@ -271,6 +274,7 @@ export class Client {
       if (mine) this.shake = Math.max(this.shake, 0.05);
     }
     if (f & (F.DASH | F.KICK)) this.fx.trail(P[3], P[4], P[5], '#ffffff', 0.7, 0.3);
+    if (st.ex & 4) { if (Math.random() < 0.7) this.fx.dust(P[24] + (Math.random() - 0.5) * 0.4, P[25] - 0.15, P[26] + (Math.random() - 0.5) * 0.4, 1, 0.8); if (Math.random() < 0.3) this.fx.sparks(P[0], P[1] - 0.4, P[2], 1, '#ffffff', 2, 0.25, 0.1, 0); }
     // footsteps & landings
     const ground = !!(f & F.GROUND) && !(f & F.RAG);
     if (ground && hs > 3) {
@@ -282,7 +286,7 @@ export class Client {
     if (st.ex & 2 && Math.random() < 0.3) this.fx.sparks(P[0] + (Math.random() - 0.5), P[1] - 0.9, P[2] + (Math.random() - 0.5), 1, '#ffd32a', 1.5, 0.6, 0.15, 2);
     if (f & F.BOMB && Math.random() < 0.2) this.fx.sparks(P[6], P[7] + 0.4, P[8], 1, '#ff5533', 1.5, 0.4, 0.15, 1);
     // first person: hide own head
-    if (mine) v.meshes[2].visible = !(this.app.input.fp && !(f & F.DEAD));
+    if (mine) v.meshes[2].visible = this.fpB < 0.5;
   }
   updateMarkers() {
     const h = this.hud;
@@ -328,16 +332,32 @@ export class Client {
       const k = 1 - Math.exp(-(follow.flags & F.RAG ? 10 : 22) * dt);
       if (this.camT.distanceTo(tv) > 15) this.camT.copy(tv); else this.camT.lerp(tv, k);
     }
-    const fp = input.fp && meAlive;
-    if (fp) {
-      const P = me.P;
-      cam.position.set(P[6], P[7] + 0.05, P[8]).addScaledVector(d, 0.22);
-    } else {
-      cam.position.copy(this.camT).add(tv.set(0, 0.75, 0)).addScaledVector(d, -input.zoom);
-      // keep the camera above lava/water so it doesn't clip under the world
-      const ky = this.inst.killY ? this.inst.killY(this.hud?.pt || 0) : -50;
-      if (cam.position.y < ky + 0.5) cam.position.y = ky + 0.5;
+    // first person, except while ragdolling/held (auto third person so you can see what happened)
+    const fpWant = input.fp && meAlive && !(me.flags & (F.RAG | F.HELD));
+    this.fpB += ((fpWant ? 1 : 0) - this.fpB) * Math.min(1, dt * 12);
+    if (this.fpB < 0.01) this.fpB = 0; else if (this.fpB > 0.99) this.fpB = 1;
+    // third person: orbit with wall collision
+    const pivot = tv3.copy(this.camT).add(tv.set(0, 0.75, 0));
+    let want = input.zoom;
+    if (this.B && this.B.solids.length && this.fpB < 1) {
+      camRay.set(pivot, tv.copy(d).negate()); camRay.far = input.zoom + 0.3;
+      const hit = camRay.intersectObjects(this.B.solids, false)[0];
+      if (hit) want = Math.max(0.9, hit.distance - 0.3);
     }
+    this.camDist += (want - this.camDist) * Math.min(1, dt * (want < this.camDist ? 20 : 4));
+    cam.position.copy(pivot).addScaledVector(d, -this.camDist);
+    const ky = this.inst.killY ? this.inst.killY(this.hud?.pt || 0) : -50;
+    if (cam.position.y < ky + 0.5) cam.position.y = ky + 0.5;
+    if (this.fpB > 0 && me) {
+      // smoothed eye position just in front of the face; steadier than the raw head bone
+      const P = me.P, kx = 1 - Math.exp(-30 * dt), ky2 = 1 - Math.exp(-18 * dt);
+      tv4.set(P[6] + Math.sin(input.yaw) * 0.16, P[7] + 0.07, P[8] + Math.cos(input.yaw) * 0.16);
+      if (this.fpPos.distanceTo(tv4) > 2) this.fpPos.copy(tv4);
+      else { this.fpPos.x += (tv4.x - this.fpPos.x) * kx; this.fpPos.z += (tv4.z - this.fpPos.z) * kx; this.fpPos.y += (tv4.y - this.fpPos.y) * ky2; }
+      cam.position.lerp(this.fpPos, this.fpB);
+    }
+    const near = this.fpB > 0.5 ? 0.04 : 0.1;
+    if (cam.near !== near) { cam.near = near; cam.updateProjectionMatrix(); }
     if (this.shake > 0) {
       const s = this.shake * this.app.settings.shake;
       cam.position.x += (Math.random() - 0.5) * s; cam.position.y += (Math.random() - 0.5) * s; cam.position.z += (Math.random() - 0.5) * s;
@@ -345,10 +365,21 @@ export class Client {
     }
     tv.copy(cam.position).add(d); cam.lookAt(tv);
     const fast = me && (me.flags & F.RAG) && me.speed > 8 ? Math.min(14, (me.speed - 8) * 1.2) : 0;
-    const fov = this.engine.baseFov + fast + (me && (me.flags & F.DASH) ? 8 : 0);
+    const fov = this.engine.baseFov + fast + (me && (me.flags & F.DASH) ? 8 : 0) + (me && (me.ex & 4) ? 6 : 0) + this.fpB * 8;
     if (Math.abs(cam.fov - fov) > 0.1) { cam.fov += (fov - cam.fov) * Math.min(1, dt * 8); cam.updateProjectionMatrix(); }
     this.engine.follow(this.camT);
     const l = this.app.sfx.listener; l.x = cam.position.x; l.y = cam.position.y; l.z = cam.position.z;
+  }
+  // is there something grabbable in front of me? (for the crosshair)
+  updateGrabHint(b) {
+    const me = this.me(); let can = false;
+    if (me && !(me.flags & (F.DEAD | F.RAG | F.HOLD | F.HELD))) {
+      const yaw = this.app.input.yaw, fx = Math.sin(yaw), fz = Math.cos(yaw), cx = me.P[3], cy = me.P[4], cz = me.P[5];
+      const test = (x, y, z, r) => { const dx = x - cx, dz = z - cz, hd = Math.hypot(dx, dz); return Math.hypot(dx, y - cy, dz) < r && (hd < 0.6 || (dx * fx + dz * fz) / hd > 0.35); };
+      for (const [id, s] of this.cur) if (id !== this.myId && !(s.flags & (F.DEAD | F.HELD | F.PROT)) && test(s.P[3], s.P[4], s.P[5], 1.9)) { can = true; break; }
+      if (!can) for (const [, ob] of b.objs) { const def = OBJ_BY_ID[ob.type]; if (def && !def.explode && def.key !== 'coin' && test(ob.p[0], ob.p[1], ob.p[2], 2.1)) { can = true; break; } }
+    }
+    this.canGrab = can;
   }
   sendInput(now) {
     const input = this.app.input;
@@ -471,6 +502,14 @@ export class Client {
       case 'buy': if (e[1] === this.myId) sfx.play('buy'); break;
       case 'struggle': fx.sparks(e[1], e[2], e[3], 2, '#9be7ff', 2, 0.3, 0.12); sfx.play('struggle', P(1), 0.5); break;
       case 'escape': fx.ring(e[1], e[2], e[3], 1.4, '#9be7ff', 0.35); this.text('ESCAPED!', e[1], e[2] + 0.8, e[3]); break;
+      case 'slide': fx.dust(e[1], e[2], e[3], 8, 1.1); sfx.play('dash', P(1), 0.5); break;
+      case 'trip': fx.sparks(e[1], e[2], e[3], 10, '#ffe866', 4, 0.4, 0.18); sfx.play('bonk', P(1)); this.text('TRIPPED!', e[1], e[2] + 0.9, e[3]); break;
+      case 'walljump': fx.ring(e[1], e[2], e[3], 0.9, '#ffffff', 0.3); fx.dust(e[1], e[2], e[3], 5, 0.7); sfx.play('djump', P(1), 0.6); break;
+      case 'ledge': fx.dust(e[1], e[2], e[3], 3, 0.5); sfx.play('grab', P(1), 0.6); break;
+      case 'climb': fx.dust(e[1], e[2], e[3], 4, 0.6); sfx.play('jump', P(1), 0.7); break;
+      case 'clutch': fx.sparks(e[1], e[2], e[3], 16, '#7bed9f', 4, 0.5, 0.18); this.text('CLUTCH!', e[1], e[2] + 0.8, e[3], 'hot'); if (e[4] === this.myId) { sfx.play('ding'); ui.pop('🧗 Clutch save!'); } break;
+      case 'slipoff': this.text('SLIP!', e[1], e[2] + 0.5, e[3]); break;
+      case 'drop': fx.ring(e[1], e[2] + 0.1, e[3], 2.2, '#ff5e3a', 1.4, 0.9); fx.sparks(e[1], e[2] + 0.2, e[3], 12, '#ffd32a', 3, 0.8, 0.2, 2); sfx.play('whistle', P(1), 0.7); break;
     }
   }
 }

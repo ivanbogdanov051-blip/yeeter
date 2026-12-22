@@ -5,9 +5,9 @@ import { B, G } from './config.js';
 import { CTRL_FOOT } from './physics.js';
 
 export const BOT_LEVELS = {
-  easy:   { power: 0.72, react: [0.8, 1.5], aim: 0.65, aggro: 0.35, mash: 0.10, edge: 0.75, charge: 0.5, idle: 0.35, turn: 5 },
-  normal: { power: 0.88, react: [0.5, 1.0], aim: 0.4, aggro: 0.45, mash: 0.17, edge: 0.92, charge: 0.8, idle: 0.2, turn: 8 },
-  hard:   { power: 1, react: [0.25, 0.5], aim: 0.18, aggro: 0.75, mash: 0.26, edge: 0.99, charge: 1.0, idle: 0.08, turn: 12 },
+  easy:   { power: 0.72, react: [0.8, 1.5], aim: 0.65, aggro: 0.35, mash: 0.10, edge: 0.75, charge: 0.5, idle: 0.35, turn: 5, clutch: 0.2, climb: [0.6, 1.6] },
+  normal: { power: 0.88, react: [0.5, 1.0], aim: 0.4, aggro: 0.45, mash: 0.17, edge: 0.92, charge: 0.8, idle: 0.2, turn: 8, clutch: 0.45, climb: [0.3, 1.0] },
+  hard:   { power: 1, react: [0.25, 0.5], aim: 0.18, aggro: 0.75, mash: 0.26, edge: 0.99, charge: 1.0, idle: 0.08, turn: 12, clutch: 0.75, climb: [0.15, 0.5] },
 };
 const PERSONAS = ['brawler', 'collector', 'sneaky', 'chaos'];
 
@@ -37,11 +37,24 @@ export function botThink(sim, a, dt) {
   const inp = { mx: 0, mz: 0, yaw: a.input.yaw, pitch: 0.2, b: 0, fp: 0 };
   ai.btn = ai.btn.filter(x => x.until > ai.clock);
   if (a.state === 'rag') {
+    // decide once per tumble whether this bot has the reflexes to grab a passing ledge
+    if (!ai.wasRag) { ai.wasRag = true; ai.clutch = R() < L.clutch; }
     // mash to escape / get up, at a human-ish rate
     if ((a.heldBy || a.stun > 0) && R() < L.mash) inp.b = B.JUMP;
+    if (ai.clutch && !a.heldBy) inp.b |= B.GRAB;
     ai.btn.length = 0; ai.recover = rr(0.6, 1.4); ai.near = 0;
     sim.setInput(a.id, inp); return;
   }
+  ai.wasRag = false;
+  if (a.hang) {
+    // hanging on a ledge: hold on, then climb up after a moment (sometimes let go on purpose)
+    if (ai.hangT == null) ai.hangT = rr(L.climb[0], L.climb[1]);
+    ai.hangT -= dt; inp.b = B.GRAB; inp.yaw = a.yaw;
+    if (ai.hangT <= 0) { inp.b |= B.JUMP; ai.hangT = null; }
+    ai.btn.length = 0;
+    sim.setInput(a.id, inp); return;
+  }
+  ai.hangT = null;
   if (sim.phase === 'intro') { sim.setInput(a.id, inp); return; }
   const p = a.ctrl.position, c = sim.map.center, m = sim.modeId;
   const others = sim.actors.filter(o => o !== a && (o.state === 'stand' || o.state === 'rag') && !o.heldBy && !o.out);
@@ -167,6 +180,8 @@ export function botThink(sim, a, dt) {
       } else if (dd < 7 && dd > 2.5 && R() < 0.012 * aggro) {
         if (sim.has(a, 'kick') && dd < 5.5) { ai.nextAct = ai.clock + 1.5; press(ai, B.KICK, rr(0.2, 0.8)); }
         else if (sim.has(a, 'dash')) { ai.nextAct = ai.clock + 0.8; press(ai, B.DASH, 0.05); }
+      } else if (dd < 4.5 && dd > 2 && a.grounded && R() < 0.02 * aggro && Math.hypot(a.ctrl.velocity.x, a.ctrl.velocity.z) > 6) {
+        ai.nextAct = ai.clock + 1.2; press(ai, B.POUND, 0.05); // slide tackle
       }
       if (sim.has(a, 'pound') && !a.grounded && a.ctrl.velocity.y < 0 && dd < 2.5 && R() < 0.05) press(ai, B.POUND, 0.05);
     }
@@ -174,7 +189,9 @@ export function botThink(sim, a, dt) {
     // ---- edge awareness (easy bots sometimes don't look)
     if (dist > 0.4 && a.grounded && R() < L.edge) {
       const feet = p.y - CTRL_FOOT;
-      const ahead = groundAt(sim, p.x + inp.mx * 1.7, feet, p.z + inp.mz * 1.7);
+      const ahead = groundAt(sim, p.x + inp.mx * 2.1, feet, p.z + inp.mz * 2.1);
+      const high = groundAt(sim, p.x + inp.mx * 1.2, feet + 3.6, p.z + inp.mz * 1.2);
+      if (high !== null && high > feet + 1.9 && high < feet + 3.4 && dist > 2 && R() < 0.05) { press(ai, B.JUMP, 0.1); press(ai, B.GRAB, 0.9, 0.12); }
       if (ahead === null || ahead < feet - 1.6) {
         const gg = groundAt(sim, goal[0], feet + 3, goal[1]);
         const jumpable = dist < 6.5 && gg !== null && gg > feet - 1.5;

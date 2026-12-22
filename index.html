@@ -12,12 +12,14 @@
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/",
   "cannon-es": "https://cdn.jsdelivr.net/npm/cannon-es@0.20.0/dist/cannon-es.js"
 } }
 </script>
 </head>
 <body>
 <canvas id="c"></canvas>
+<div id="vig"></div>
 <div id="texts"></div>
 
 <!-- MAIN MENU -->
@@ -38,8 +40,8 @@
       <button id="bJoin" class="btn alt2">Join</button>
     </div>
     <div class="row small">
-      <button id="bSettings" class="btn ghost">⚙️ Settings</button>
-      <button id="bHelp" class="btn ghost">❓ How to play</button>
+      <button id="bSettings" class="btn ghost">Settings</button>
+      <button id="bHelp" class="btn ghost">How to play</button>
     </div>
     <p id="menuMsg" class="msg"></p>
   </div>
@@ -68,21 +70,22 @@
   <div class="modal-card wide">
     <h2>How to play</h2>
     <div class="help-grid">
-      <div><h3>🖱️ Keyboard & mouse</h3>
-        <p><b>WASD</b> move · <b>Mouse</b> look · <b>Space</b> jump</p>
-        <p><b>Left click / E</b> (hold) grab — let go to drop</p>
-        <p><b>Right click / R</b> hold to charge, release to throw (or push if empty-handed)</p>
-        <p><b>Shift</b> dash · <b>F</b> dropkick · <b>Q</b> thunder clap · <b>C</b> ground pound (moves you buy)</p>
-        <p><b>V</b> first/third person · <b>Wheel</b> zoom · <b>Tab</b> shop & vote</p></div>
-      <div><h3>📱 Touch</h3>
-        <p>Left side: move stick · right side: drag to look</p>
-        <p><b>✊</b> grab (tap) · <b>💥</b> hold to charge throw/push · <b>⤒</b> jump</p>
-        <p>Bought moves get their own buttons.</p></div>
-      <div><h3>🏆 Winning</h3>
-        <p>You can't hurt anyone — but you can throw them off the map, into lava, into the sea…</p>
-        <p>Grabbed? <b>Mash jump</b> to wriggle free.</p>
-        <p>Earn cash by placement and knockouts. Beat someone stronger (who spent more) for a <b>huge bonus</b>.</p>
-        <p>Spend it between rounds on upgrades and new moves. Everyone votes on the next map & mode.</p></div>
+      <div><h3>Keyboard & mouse</h3>
+        <p><kbd>WASD</kbd> move · <kbd>Space</kbd> jump</p>
+        <p><kbd>LMB</kbd> hold to grab</p>
+        <p><kbd>RMB</kbd> hold &amp; release to throw / push</p>
+        <p><kbd>C</kbd> slide tackle while running</p>
+        <p><kbd>V</kbd> first / third person · <kbd>Tab</kbd> menu</p></div>
+      <div><h3>Climbing</h3>
+        <p>Jump at a ledge and hold <kbd>LMB</kbd> to hang on</p>
+        <p><kbd>Space</kbd> while hanging to climb up</p>
+        <p><kbd>Space</kbd> next to a wall in mid-air to wall-jump</p>
+        <p>Thrown? Hold <kbd>LMB</kbd> as you fly past an edge to catch it</p></div>
+      <div><h3>Winning</h3>
+        <p>Nobody gets hurt. Throw people off the map instead.</p>
+        <p>Grabbed? Mash <kbd>Space</kbd>.</p>
+        <p>Earn cash by placing well. Beating stronger players pays much more.</p>
+        <p>Spend it on upgrades between rounds.</p></div>
     </div>
     <button class="btn" data-close>Let's go</button>
   </div>
@@ -103,11 +106,11 @@
   <div class="tabs"><button data-tab="vote" class="on">Vote</button><button data-tab="shop">Shop <b id="money2"></b></button><button data-tab="players">Players</button></div>
   <div class="panel-body">
     <section id="tVote" class="tab on">
-      <h3>Map</h3><div id="maps" class="cards"></div>
-      <h3>Mode</h3><div id="modes" class="cards"></div>
+      <h3>Map</h3><div id="maps" class="cards"></div><p id="mapDesc" class="desc"></p>
+      <h3>Mode</h3><div id="modes" class="cards"></div><p id="modeDesc" class="desc"></p>
     </section>
     <section id="tShop" class="tab">
-      <div class="wallet">💰 <b id="money">$0</b> <span id="powerLbl"></span></div>
+      <div class="wallet"><b id="money">$0</b> <span id="powerLbl"></span></div>
       <h3>Upgrades</h3><div id="ups" class="cards shop"></div>
       <h3>Moves</h3><div id="moves" class="cards shop"></div>
     </section>
@@ -122,14 +125,14 @@
   <div id="feed"></div>
   <div id="cross"><i></i></div>
   <div id="charge"><i></i></div>
-  <div id="wallet">💰 <b id="hudMoney">$0</b></div>
+  <div id="wallet"><b id="hudMoney">$0</b></div>
   <div id="hint"></div>
   <div id="ann"><b></b><small></small></div>
   <div id="big"></div>
   <div id="pops"></div>
   <div id="spec"></div>
   <div id="fps"></div>
-  <button id="bMenu" class="btn tiny ghost">☰ Shop / Vote</button>
+  <button id="bMenu" class="btn tiny ghost" title="Shop &amp; vote (Tab)">☰</button>
 </div>
 
 <!-- RESULTS -->
@@ -146,7 +149,7 @@
     <button data-b="DASH" class="tb sp" data-move="dash">💨</button>
     <button data-b="KICK" class="tb sp" data-move="kick">🦶</button>
     <button data-b="CLAP" class="tb sp" data-move="clap">👏</button>
-    <button data-b="POUND" class="tb sp" data-move="pound">☄️</button>
+    <button data-b="POUND" class="tb slide" title="Slide / ground pound">⤓</button>
   </div>
   <button id="tview" class="tb mini">👁</button>
   <button id="tpanel" class="tb mini">☰</button>

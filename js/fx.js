@@ -5,7 +5,9 @@ import * as THREE from 'three';
 const VS = `attribute float size; attribute float alpha; attribute vec3 color; varying vec3 vC; varying float vA; uniform float uScale;
 void main(){ vC=color; vA=alpha; vec4 mv=modelViewMatrix*vec4(position,1.0); gl_PointSize=size*uScale/max(0.1,-mv.z); gl_Position=projectionMatrix*mv; }`;
 const FS = `varying vec3 vC; varying float vA; uniform float uSoft;
-void main(){ vec2 c=gl_PointCoord-0.5; float d=length(c); if(d>0.5) discard; float a=mix(1.0, smoothstep(0.5,0.0,d), uSoft)*vA; gl_FragColor=vec4(vC,a); }`;
+void main(){ vec2 c=gl_PointCoord-0.5; float d=length(c); if(d>0.5) discard; float a=mix(1.0, smoothstep(0.5,0.0,d), uSoft)*vA; gl_FragColor=vec4(vC,a);
+#include <colorspace_fragment>
+}`;
 
 class PointSys {
   constructor(scene, max, additive, soft) {
@@ -21,7 +23,7 @@ class PointSys {
     g.setAttribute('position', this.aPos); g.setAttribute('color', this.aCol); g.setAttribute('size', this.aSize); g.setAttribute('alpha', this.aAlpha);
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e5);
     this.mat = new THREE.ShaderMaterial({
-      vertexShader: VS, fragmentShader: FS, transparent: true, depthWrite: false,
+      vertexShader: VS, fragmentShader: FS, transparent: true, depthWrite: false, toneMapped: false,
       blending: additive ? THREE.AdditiveBlending : THREE.NormalBlending,
       uniforms: { uScale: { value: 500 }, uSoft: { value: soft ? 1 : 0.35 } },
     });

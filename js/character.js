@@ -108,6 +108,13 @@ const pupilGeo = new THREE.BoxGeometry(0.04, 0.05, 0.02);
 const mouthGeo = new THREE.BoxGeometry(0.14, 0.035, 0.02);
 const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 const pupilMat = new THREE.MeshBasicMaterial({ color: 0x111111 });
+// soft rim light so the block people pop out of busy backgrounds
+function rim(sh) {
+  sh.fragmentShader = sh.fragmentShader.replace('#include <dithering_fragment>',
+    `#include <dithering_fragment>
+    { float r = 1.0 - clamp(dot(normalize(normal), normalize(vViewPosition)), 0.0, 1.0);
+      gl_FragColor.rgb += (diffuseColor.rgb * 0.5 + 0.25) * pow(r, 2.5) * 0.45; }`);
+}
 
 export class CharacterView {
   constructor(scene, color, name, lowQ) {
@@ -119,7 +126,8 @@ export class CharacterView {
     for (let i = 0; i < NP; i++) {
       const c = base.clone().multiplyScalar(PARTS[i].shade);
       if (base.getHSL({}).l > 0.85 && PARTS[i].shade < 1) c.offsetHSL(0, 0, -0.12);
-      const m = new Mat({ color: c, roughness: 0.55, metalness: 0.05 });
+      const m = new Mat({ color: c, roughness: 0.5, metalness: 0.05 });
+      if (!lowQ) { m.onBeforeCompile = rim; m.customProgramCacheKey = () => 'rim'; }
       this.mats.push(m);
       const mesh = new THREE.Mesh(boxGeo(PARTS[i].h), m);
       mesh.castShadow = true; mesh.receiveShadow = !lowQ;

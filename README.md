@@ -20,7 +20,15 @@ Matches are peer-to-peer (PeerJS), so the people you play with need to reach the
 | Move / look | WASD + mouse | left stick / drag right side |
 | Jump | Space | JUMP |
 | Grab (hold), release to drop | Left mouse / E | GRAB |
-| Charge throw or push | Right mouse / R (hold, release) | ACT |
-| Dash / Kick / Clap / Ground-pound | Shift / F / Q / C (after buying) | buttons appear |
+| Charge throw or push | Right mouse / R (hold, release) | 💥 |
+| Slide tackle (while running) | C / Ctrl | ⤓ |
+| Hang on a ledge | jump at it, hold grab | hold ✊ |
+| Climb up / wall-jump | Space (while hanging / next to a wall in the air) | ⤒ |
+| Dash / Kick / Clap / Ground-pound | Shift / F / Q / C in the air (after buying) | buttons appear |
 | 1st / 3rd person | V | 👁 |
 | Shop & vote | Tab | ☰ |
+
+## Tips
+- Got thrown? Hold grab as you fly past an edge to catch it (a "clutch save").
+- Cyan pads launch you into the air, and supply drops fall from the sky during rounds.
+- Graphics: High adds bloom and sky reflections, Medium keeps reflections, and Low turns off shadows for phones.

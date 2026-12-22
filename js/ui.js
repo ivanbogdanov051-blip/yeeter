@@ -5,6 +5,8 @@ import { isTouch } from './input.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const CAUSE_IC = { lava: '🔥', water: '💦', fall: '💨', space: '🌌', bomb: '💣' };
+const kb = (k) => `<kbd>${k}</kbd>`;
 const fmtT = (s) => { s = Math.max(0, Math.ceil(s)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 
 export class UI {
@@ -60,24 +62,27 @@ export class UI {
     const m = this.lob; if (!m) return;
     const me = this.me, send = this.app.send;
     const votes = (kind, key) => m.players.filter(p => (kind === 'map' ? p.vMap : p.vMode) === key).map(p => `<i style="background:${esc(p.color)}"></i>`).join('');
-    $('maps').innerHTML = VOTE_MAPS.map(k => { const d = MAPS[k]; return `<button class="card ${me?.vMap === k ? 'on' : ''}" data-map="${k}"><span class="votes">${votes('map', k)}</span><span class="ic">${d.icon}</span><span class="nm">${esc(d.name)}</span><span class="ds">${esc(d.desc)}</span></button>`; }).join('');
-    $('modes').innerHTML = Object.keys(MODES).map(k => { const d = MODES[k]; return `<button class="card ${me?.vMode === k ? 'on' : ''}" data-mode="${k}"><span class="votes">${votes('mode', k)}</span><span class="ic">${d.icon}</span><span class="nm">${esc(d.name)}</span><span class="ds">${esc(d.desc)}</span></button>`; }).join('');
+    const card = (attr, k, d, on, kind) => `<button class="card vote ${on ? 'on' : ''}" data-${attr}="${k}" title="${esc(d.desc)}"><span class="ic">${d.icon}</span><span class="nm">${esc(d.name)}</span><span class="votes">${votes(kind, k)}</span></button>`;
+    $('maps').innerHTML = VOTE_MAPS.map(k => card('map', k, MAPS[k], me?.vMap === k, 'map')).join('');
+    $('modes').innerHTML = Object.keys(MODES).map(k => card('mode', k, MODES[k], me?.vMode === k, 'mode')).join('');
+    $('mapDesc').textContent = me?.vMap ? MAPS[me.vMap].desc : 'Tap a map to vote.';
+    $('modeDesc').textContent = me?.vMode ? MODES[me.vMode].desc : 'Tap a mode to vote.';
     for (const el of $('maps').children) el.onclick = () => { send({ t: 'vote', kind: 'map', v: el.dataset.map }); this.app.sfx.play('click'); };
     for (const el of $('modes').children) el.onclick = () => { send({ t: 'vote', kind: 'mode', v: el.dataset.mode }); this.app.sfx.play('click'); };
     const money = me?.money ?? 0, shopOpen = m.phase !== 'round';
-    $('powerLbl').textContent = me ? `power ${me.power}${shopOpen ? '' : ' · shop opens after the round'}` : '';
+    $('powerLbl').textContent = me ? (shopOpen ? `power ${me.power}` : 'Shop opens after the round') : '';
     $('ups').innerHTML = Object.keys(UPGRADES).map(k => {
       const d = UPGRADES[k], lv = me?.up[k] || 0, c = upCost(lv), max = lv >= UP_MAX;
-      return `<button class="card ${max ? 'owned' : money < c || !shopOpen ? 'cant' : ''}" data-up="${k}"><span class="ic">${d.icon}</span><span class="nm">${d.name}</span><span class="ds">${d.desc}</span><span class="lv">${Array.from({ length: UP_MAX }, (_, i) => `<i class="${i < lv ? 'f' : ''}"></i>`).join('')}</span><span class="cost">${max ? 'MAXED' : '$' + c}</span></button>`;
+      return `<button class="card item ${max ? 'owned' : money < c || !shopOpen ? 'cant' : ''}" data-up="${k}" title="${esc(d.desc)}"><span class="ic">${d.icon}</span><span class="nm">${d.name}</span><span class="lv">${Array.from({ length: UP_MAX }, (_, i) => `<i class="${i < lv ? 'f' : ''}"></i>`).join('')}</span><span class="cost">${max ? 'MAX' : '$' + c}</span></button>`;
     }).join('');
     $('moves').innerHTML = Object.keys(MOVES).map(k => {
       const d = MOVES[k], own = me?.moves.includes(k);
-      return `<button class="card ${own ? 'owned' : money < d.cost || !shopOpen ? 'cant' : ''}" data-mv="${k}"><span class="ic">${d.icon}</span><span class="nm">${d.name}</span><span class="ds">${d.desc}</span><span class="ds">Key: ${d.key}</span><span class="cost">${own ? 'OWNED' : '$' + d.cost}</span></button>`;
+      return `<button class="card item ${own ? 'owned' : money < d.cost || !shopOpen ? 'cant' : ''}" data-mv="${k}" title="${esc(d.desc)}"><span class="ic">${d.icon}</span><span class="nm">${d.name}</span><span class="key">${isTouch ? '' : esc(d.key)}</span><span class="cost">${own ? '✓' : '$' + d.cost}</span></button>`;
     }).join('');
     for (const el of $('ups').children) el.onclick = () => this.buy(el.dataset.up);
     for (const el of $('moves').children) el.onclick = () => this.buy(el.dataset.mv);
-    $('plist').innerHTML = m.players.map(p => `<div class="pl"><span class="dot" style="background:${esc(p.color)}"></span><span class="nm">${esc(p.name)}${p.id === this.myId ? ' (you)' : ''}${p.host ? ' 👑' : ''}${p.bot ? ' 🤖' : ''}<small>power ${p.power} · ${p.wins} wins · ${p.kos} KOs</small></span><span class="m">$${p.money}</span></div>`).join('');
-    $('autoT').textContent = m.phase === 'lobby' && m.auto > 0 ? `Next round in ${Math.ceil(m.auto)}s` : m.phase === 'lobby' ? (me?.host ? 'Pick a map & press Start' : 'Waiting for host…') : 'Round in progress — vote for the next one';
+    $('plist').innerHTML = m.players.map(p => `<div class="pl ${p.id === this.myId ? 'me' : ''}"><span class="dot" style="background:${esc(p.color)}"></span><span class="nm">${esc(p.name)}${p.host ? ' 👑' : ''}${p.bot ? ' 🤖' : ''}<small>${p.wins} wins · ${p.kos} KOs · power ${p.power}</small></span><span class="m">$${p.money}</span></div>`).join('');
+    $('autoT').textContent = m.phase === 'lobby' && m.auto > 0 ? `Next round in ${Math.ceil(m.auto)}s` : m.phase === 'lobby' ? (me?.host ? 'Vote, then press Start' : 'Waiting for host…') : 'Voting for the next round';
   }
   buy(item) {
     const me = this.me; if (!me) return;
@@ -94,11 +99,12 @@ export class UI {
     if (m.lobby) {
       if (this.app.firstLobby !== false) { this.app.firstLobby = false; this.showPanel(true); }
       else if (this.lob && this.lob.round > 0) { this.showPanel(true); this.tab('shop'); }
-      this.announce('🎪 PLAYGROUND', 'Mess around, shop and vote for the next map');
+      this.announce('Playground', isTouch ? 'Tap ☰ to vote & shop' : 'Press Tab to vote & shop');
     } else {
       this.showPanel(false);
       const md = MODES[m.mode], mp = MAPS[m.map];
-      this.announce(`${mp.icon} ${mp.name.toUpperCase()}`, `${md.icon} ${md.name} — ${md.desc}`);
+      this.announce(`${mp.icon} ${mp.name}`, `${md.icon} ${md.name}`);
+      this.tipUntil = performance.now() + 9000;
     }
     $('feed').innerHTML = '';
   }
@@ -108,28 +114,28 @@ export class UI {
     const md = MODES[h.mode], me = client.myId;
     const nm = (id) => esc(client.name(id)), col = (id) => esc(client.players.get(id)?.color || '#fff');
     if (h.mode === 'lobby') {
-      $('modeLbl').textContent = '🎪 Playground';
+      $('modeLbl').textContent = '🎪';
       const a = this.lob?.auto;
       $('timer').textContent = a > 0 ? fmtT(a) : '';
-      $('info').textContent = this.lob?.phase === 'results' ? '' : (isTouch ? 'Tap ☰ to shop & vote' : 'Tab: shop & vote');
+      $('info').textContent = this.lob?.phase === 'results' ? '' : 'Warm-up';
       $('board').innerHTML = '';
       return;
     }
-    $('modeLbl').textContent = `${md.icon} ${md.name}`;
+    $('modeLbl').textContent = md.icon; $('modeLbl').title = md.name;
     $('timer').textContent = h.ph === 'intro' ? '' : fmtT(h.left);
     let info = '', board = [];
     const ids = Object.keys(h.sc).map(Number);
-    if (h.mode === 'ffa') info = `🧍 ${h.alive} left`;
-    if (h.mode === 'koth') { info = `👑 ${Math.floor(h.sc[me] || 0)}/30 · hill moves ${Math.ceil(h.hillT || 0)}s`; board = ids.sort((a, b) => h.sc[b] - h.sc[a]).map(id => [id, Math.floor(h.sc[id])]); }
-    if (h.mode === 'gold') { info = `🪙 ${h.sc[me] || 0} coins`; board = ids.sort((a, b) => h.sc[b] - h.sc[a]).map(id => [id, h.sc[id]]); }
+    if (h.mode === 'ffa') info = `${h.alive} left`;
+    if (h.mode === 'koth') { info = `${Math.floor(h.sc[me] || 0)} / 30`; board = ids.sort((a, b) => h.sc[b] - h.sc[a]).map(id => [id, Math.floor(h.sc[id])]); }
+    if (h.mode === 'gold') { info = `${h.sc[me] || 0} coins`; board = ids.sort((a, b) => h.sc[b] - h.sc[a]).map(id => [id, h.sc[id]]); }
     if (h.mode === 'race') {
       const c = h.cp?.[me]; const n = client.inst?.cps.length || 1;
-      info = h.fin?.includes(me) ? '🏁 Finished!' : c ? `Lap ${Math.min(2, c[0] + 1)}/2 · CP ${c[1] + 1}/${n}` : '';
+      info = h.fin?.includes(me) ? 'Finished!' : c ? `Lap ${Math.min(2, c[0] + 1)}/2 · ${c[1] + 1}/${n}` : '';
       board = ids.sort((a, b) => (h.fin.indexOf(a) + 1 || 99) - (h.fin.indexOf(b) + 1 || 99) || h.sc[b] - h.sc[a]).map(id => [id, h.fin.includes(id) ? '🏁' : h.sc[id]]);
     }
-    if (h.mode === 'potato') info = h.bomb >= 0 ? `💣 ${h.bomb === me ? 'YOU!' : client.name(h.bomb)} · ${Math.max(0, h.bl).toFixed(1)}s` : '💣 incoming…';
+    if (h.mode === 'potato') info = h.bomb >= 0 ? `${h.bomb === me ? 'YOU' : client.name(h.bomb)} · ${Math.max(0, h.bl).toFixed(1)}s` : 'Bomb incoming';
     $('info').textContent = info;
-    $('board').innerHTML = board.slice(0, 8).map(([id, s]) => `<span class="b ${id === me ? 'me' : ''}"><i style="background:${col(id)}"></i>${nm(id)} <b>${s}</b></span>`).join('');
+    $('board').innerHTML = board.slice(0, 5).map(([id, s]) => `<span class="b ${id === me ? 'me' : ''}"><i style="background:${col(id)}"></i>${nm(id)} <b>${s}</b></span>`).join('');
     if (h.mode === 'potato' && h.bomb === me && h.bl < 4) $('info').style.color = '#ff5e3a'; else $('info').style.color = '';
   }
   frame(client, dt) {
@@ -139,16 +145,19 @@ export class UI {
     $('charge').classList.toggle('on', chg > 0);
     $('charge').firstElementChild.style.width = (chg * 100) + '%';
     const locked = !!document.pointerLockElement;
-    if (!isTouch) {
-      let h = '';
-      if (this.panelOpen) h = '';
-      else if (!locked) h = '🖱️ Click to play';
-      else if (me && (me.flags & F.HOLD)) h = 'Hold RIGHT click to charge, release to THROW · let go of LEFT to drop';
-      else if (me && (me.flags & F.HELD)) h = 'You got grabbed! MASH SPACE to escape!';
-      else h = 'LMB grab · RMB push/throw · Space jump · V view · Tab shop';
-      if (h !== this._hint) { $('hint').textContent = h; this._hint = h; }
-      $('hint').style.display = h ? '' : 'none';
-    } else if (me && (me.flags & F.HELD)) { if (this._hint !== 'held') { this.pop('MASH ⤒ TO ESCAPE!', 'bad'); this._hint = 'held'; } } else this._hint = '';
+    // one short, contextual hint at a time
+    const T = isTouch, f = me ? me.flags : 0;
+    let h = '';
+    if (this.panelOpen) h = '';
+    else if (!T && !locked) h = 'Click to play';
+    else if (f & F.HELD) h = T ? 'Mash ⤒ to escape!' : `Mash ${kb('Space')} to escape!`;
+    else if (me && (me.ex & 8)) h = T ? '⤒ climb · release ✊ to drop' : `${kb('Space')} climb · release ${kb('LMB')} to drop`;
+    else if (f & F.RAG) h = T ? 'Hold ✊ near an edge to catch it' : `Hold ${kb('LMB')} near an edge to catch it`;
+    else if (f & F.HOLD) h = T ? 'Hold 💥 to charge, release to throw' : `Hold ${kb('RMB')} to charge, release to throw`;
+    else if (!T && performance.now() < (this.tipUntil || 0)) h = `${kb('LMB')} grab ${kb('RMB')} throw ${kb('C')} slide ${kb('V')} view`;
+    if (h !== this._hint) { $('hint').innerHTML = h; this._hint = h; }
+    $('hint').style.display = h ? '' : 'none';
+    $('cross').classList.toggle('grab', !!client.canGrab);
     const spec = client.spectating && client.spectate != null;
     $('spec').style.display = spec && !client.isLobby ? 'block' : 'none';
     if (spec) $('spec').textContent = `👀 Spectating ${client.name(client.spectate)} — ${isTouch ? 'tap' : 'click'} to switch`;
@@ -177,9 +186,11 @@ export class UI {
   feed(killer, victim, cause, kc, vc, txt) {
     if (this.app.attract) return;
     const el = document.createElement('div');
-    el.innerHTML = killer ? `<b style="color:${esc(kc)}">${esc(killer)}</b> yeeted <b style="color:${esc(vc)}">${esc(victim)}</b>` : `<b style="color:${esc(vc)}">${esc(victim)}</b> ${esc(txt)}`;
+    const ic = CAUSE_IC[cause] || '💥';
+    el.innerHTML = killer ? `<b style="color:${esc(kc)}">${esc(killer)}</b> <span>${ic}</span> <b style="color:${esc(vc)}">${esc(victim)}</b>` : `<span>${ic}</span> <b style="color:${esc(vc)}">${esc(victim)}</b>`;
+    el.title = txt;
     $('feed').prepend(el);
-    while ($('feed').children.length > 5) $('feed').lastChild.remove();
+    while ($('feed').children.length > 4) $('feed').lastChild.remove();
     setTimeout(() => el.remove(), 6000);
   }
   results(m, myId) {

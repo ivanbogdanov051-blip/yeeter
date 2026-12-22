@@ -30,6 +30,27 @@ function water(B, y, color, amp, size = 420, opacity = 0.92) {
   B.root.add(m); B.geos.push(geo); B.mats['water' + Math.random()] = mat;
   return (t) => { uni.uTime.value = t; };
 }
+// glowing launch pad (visual); the sim handles inst.pads generically
+function pad(B, x, y, z, o = {}) {
+  if (!B.vis) return;
+  B.cyl(1.2 / B.s, 1.2 / B.s, 0.16, x, y + 0.08, z, { color: '#00e5ff', emissive: '#00e5ff', ei: 1.4, noPhys: true, comp: o.comp });
+  B.cyl(1.45 / B.s, 1.55 / B.s, 0.12, x, y + 0.03, z, { color: '#2d3436', noPhys: true, comp: o.comp });
+}
+// build a map with its horizontal scale applied to everything the sim reads
+export function buildMap(id, B, ctx) {
+  const def = MAPS[id];
+  B.s = def.scale || 1;
+  const inst = def.build(B, ctx), s = B.s;
+  const sc = (p) => [p[0] * s, p[1], p[2] * s, ...p.slice(3)];
+  inst.spawns = inst.spawns.map(sc);
+  inst.hills = inst.hills.map(h => [h[0] * s, h[1], h[2] * s, h[3] * Math.min(1.3, s)]);
+  inst.cps = inst.cps.map(c => [c[0] * s, c[1], c[2] * s, c[3] * Math.min(1.3, s)]);
+  inst.objects = inst.objects.map(o => [o[0], o[1] * s, o[2], o[3] * s]);
+  inst.pads = (inst.pads || []).map(sc);
+  inst.center = [inst.center[0] * s, inst.center[1] * s];
+  inst.bound *= s;
+  return inst;
+}
 function quatFromEuler(rx, ry, rz) { return new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')); }
 
 // A moving rig (plane/ship): kinematic compound body + visual group, rotating around a pivot
@@ -55,7 +76,7 @@ function rig(B, pivot) {
 export const MAPS = {
   // ---------------------------------------------------------------- LOBBY
   playground: {
-    name: 'Playground', icon: '🎪', lobby: true,
+    name: 'Playground', icon: '🎪', lobby: true, scale: 1.3,
     theme: { skyTop: '#4fa3ff', skyBot: '#cfeeff', fog: '#cfeeff', fogNear: 60, fogFar: 180, sun: '#fff4dd', sunI: 2.4, hemiSky: '#bfe3ff', hemiGround: '#5a8f4e', hemiI: 0.9, sunDir: [0.5, 1, 0.35], ambient: 'leaves' },
     build(B) {
       B.box(34, 2, 34, 0, -1, 0, { color: '#86d96f', tex: 'checker', texScale: 4 });
@@ -64,26 +85,19 @@ export const MAPS = {
       B.box(8, 3, 8, -10, 1.5, -10, { color: '#ffb84d', tex: 'checker', texScale: 2 });
       B.box(3, 0.3, 5.6, -10, 1.35, -3.6, { color: '#ff7f50', rx: 0.588 });
       B.box(4, 0.3, 4.4, 9, 0.55, 6, { color: '#ff5e7e', rx: -0.32 });
-      B.cyl(1.3, 1.3, 0.2, 8, 0.1, -8, { color: '#39e6ff', emissive: '#18a0c0', ei: 0.6, noPhys: true });
-      B.cyl(1.4, 1.6, 0.2, 8, 0.0, -8, { color: '#333', noPhys: true });
       for (const [x, z, c] of [[-14, 12, '#ff4757'], [14, 14, '#ffd32a'], [-3, 14, '#2ed573'], [14, -2, '#a55eea']])
         B.cyl(0.6, 0.8, 4, x, 2, z, { color: c });
       B.sphere(1.2, -14, 1.2, 4, { color: '#ff9ff3' });
-      let padCd = {};
+      // climbing wall: jump, hold grab on the edge, then jump again to climb
+      B.box(6, 2.7, 1.2, 4, 1.35, -14, { color: '#70a1ff', tex: 'checker', texScale: 2 });
+      B.box(3, 4.6, 3, 12, 2.3, -13, { color: '#ffd32a', tex: 'checker', texScale: 2 });
+      pad(B, 8, 0, -8);
       return {
         spawns: ring(8, 5, 0.1), hills: [[0, 0, 0, 3.5]], cps: [[0, 0, 0, 3]],
         objects: [['crate', 4, 1, 2], ['crate', 4.2, 2, 2], ['crate', -4, 1, 3], ['tnt', 6, 1, -3], ['tnt', -6, 1, -4], ['beach', 0, 1, -6],
           ['bowling', -3, 1, 7], ['banana', 2, 1, 8], ['fish', -7, 1, 7], ['anvil', 10, 1, 10], ['duck', 3, 1, -3], ['duck', -10, 4, -10]],
         center: [0, 0], bound: 70, killY: () => -12, cause: 'fall',
-        update(dt, t, sim) {
-          for (const a of sim.actors) {
-            if (a.state !== 'stand') continue;
-            const p = a.ctrl.position;
-            if (Math.hypot(p.x - 8, p.z + 8) < 1.4 && p.y < 1.3 && !(padCd[a.id] > t)) {
-              a.ctrl.velocity.y = 17; padCd[a.id] = t + 0.6; sim.fx('pad', 8, 0.2, -8);
-            }
-          }
-        },
+        pads: [[8, 0, -8, 17]],
         state: () => [], apply() { }, frame() { },
       };
     },
@@ -91,7 +105,7 @@ export const MAPS = {
 
   // ---------------------------------------------------------------- VOLCANO
   volcano: {
-    name: 'Volcano Isle', icon: '🌋', desc: 'Rising lava, erupting lava bombs. Get to high ground!',
+    name: 'Volcano Isle', icon: '🌋', scale: 1.5, desc: 'Rising lava, erupting lava bombs. Get to high ground!',
     theme: { skyTop: '#1d0c0c', skyBot: '#a8381a', fog: '#5a1d0f', fogNear: 30, fogFar: 140, sun: '#ffb27a', sunI: 1.6, hemiSky: '#ff7a3d', hemiGround: '#2a0a00', hemiI: 0.8, sunDir: [-0.4, 1, 0.2], ambient: 'embers' },
     build(B, ctx) {
       const ffa = ctx.mode === 'ffa';
@@ -109,6 +123,10 @@ export const MAPS = {
       B.box(1.6, 1.2, 1.4, 4.5, 0.6, 3, { ...rock2, ry: 0.5 });
       B.box(1.3, 1.0, 1.9, -5, 0.5, -2.5, { ...rock2, ry: 1.1 });
       B.box(1.4, 1.5, 1.4, -2.5, 0.75, 5.8, { ...rock2, ry: 0.3 });
+      // basalt columns to climb
+      for (const [x, z, h] of [[6.5, -6.5, 2.6], [-7.5, -1, 3.2], [1, 8, 2.4]]) B.box(1.3, h, 1.3, x, h / 2, z, { ...rock2, ry: x });
+      pad(B, -6, 0, 4); pad(B, 6, 0, -2.5);
+      const S = B.s;
       // scenery
       let lava = null, glow = null;
       if (B.vis) {
@@ -128,20 +146,20 @@ export const MAPS = {
         cps: [pillars[0], stones[0], pillars[1], stones[1], pillars[2], stones[2]].map(p => [...p, 2.6]),
         objects: [['tnt', 3, 0.8, -4], ['tnt', -6, 0.8, 1], ['crate', 2, 0.8, 6], ['crate', -3, 0.8, -6], ['bowling', 6, 0.8, -1],
           ['beach', -1, 0.8, -4], ['banana', 4, 0.3, 4.5], ['fish', -6, 0.8, 4], ['duck', 0, 3.2, 0]],
-        center: [0, 0], bound: 70, cause: 'lava',
+        center: [0, 0], bound: 70, cause: 'lava', pads: [[-6, 0, 4, 16, 3], [6, 0, -2.5, 16, 3]],
         killY: () => lavaY + 0.3,
         update(dt, t, sim) {
           lavaY = ffa ? Math.min(1.0, -3.5 + Math.max(0, t - 30) * 0.038) : -3.2 + Math.sin(t * 0.3) * 0.4;
           if (ffa && t > 30 && !announced) { announced = true; sim.announce('🔥 THE LAVA IS RISING', 'Get to high ground!'); }
           if (t > nextErupt) {
             nextErupt = t + 9 + sim.rng() * 5;
-            const from = [0, 27, -60], n = 3 + Math.floor(sim.rng() * 3);
-            sim.fx('erupt', 0, 27, -60);
+            const from = [0, 27, -60 * S], n = 3 + Math.floor(sim.rng() * 3);
+            sim.fx('erupt', 0, 27, -60 * S);
             for (let i = 0; i < n; i++) {
               let to;
               const alive = sim.actors.filter(a => a.state === 'stand');
               if (alive.length && sim.rng() < 0.5) { const a = alive[Math.floor(sim.rng() * alive.length)]; to = [a.ctrl.position.x, 0, a.ctrl.position.z]; }
-              else { const a = sim.rng() * PI * 2, r = sim.rng() * 13; to = [Math.sin(a) * r, 0, Math.cos(a) * r]; }
+              else { const a = sim.rng() * PI * 2, r = sim.rng() * 13 * S; to = [Math.sin(a) * r, 0, Math.cos(a) * r]; }
               const T = 2.4 + sim.rng() * 0.8, v = ballistic(from, to, T, sim.world.gravity.y);
               sim.spawnObj('lavabomb', from[0] + (sim.rng() - 0.5) * 3, from[1], from[2], v[0], v[1], v[2]);
             }
@@ -153,7 +171,7 @@ export const MAPS = {
           if (tex) { tex.offset.x = t * 0.012; tex.offset.y = Math.sin(t * 0.2) * 0.05; }
           if (glow) glow.material.color.setHSL(0.09 + Math.sin(t * 3) * 0.02, 1, 0.55);
           view.fx.ambientLava(lavaY, t);
-          if (Math.random() < dt * 6) view.fx.smoke(0 + (Math.random() - 0.5) * 6, 27, -60, 3.5, '#3a2a26', 5);
+          if (Math.random() < dt * 6) view.fx.smoke(0 + (Math.random() - 0.5) * 6, 27, -60 * S, 3.5, '#3a2a26', 5);
         },
       };
     },
@@ -161,11 +179,11 @@ export const MAPS = {
 
   // ---------------------------------------------------------------- PLANE
   plane: {
-    name: 'Sky Liner', icon: '✈️', desc: 'Brawl on top of a flying jet. Turbulence, wind, propellers... and it might crash.',
+    name: 'Sky Liner', icon: '✈️', scale: 1.4, desc: 'Brawl on top of a flying jet. Turbulence, wind, propellers... and it might crash.',
     theme: { skyTop: '#2f7de1', skyBot: '#d6efff', fog: '#d6efff', fogNear: 80, fogFar: 260, sun: '#ffffff', sunI: 2.6, hemiSky: '#cfe8ff', hemiGround: '#88a', hemiI: 1.0, sunDir: [0.3, 1, -0.3], ambient: 'speed' },
     build(B, ctx) {
       const ffa = ctx.mode === 'ffa';
-      const c = rig(B, [0, -2.5, 0]);
+      const c = rig(B, [0, -2.5, 0]), S = B.s;
       const white = { comp: c, color: '#f4f6f8', metal: 0.35, rough: 0.35 };
       B.cyl(2.5, 2.5, 32, 0, -2.5, 0, { ...white, rx: PI / 2, seg: 16 });
       B.sphere(2.5, 0, -2.5, 16, { ...white, scale: [1, 1, 1.5] });
@@ -177,7 +195,7 @@ export const MAPS = {
       for (const s of [-1, 1]) {
         B.cyl(0.9, 0.9, 3.4, 7 * s, -2.1, 3.6, { comp: c, rx: PI / 2, color: '#b2bec3', metal: 0.5, rough: 0.3 });
         B.box(0.3, 0.8, 2, 7 * s, -1.4, 3.3, { comp: c, color: '#b2bec3', noPhys: true });
-        engines.push([7 * s, -2.1, 5.5]);
+        engines.push([7 * s * S, -2.1, 5.5 * S]);
         B.box(0.5, 0.52, 1.2, 15 * s, -1.15, 1.5, { comp: c, color: '#ff4757', noPhys: true });
       }
       const props = [];
@@ -216,7 +234,7 @@ export const MAPS = {
       }
       let roll = 0, pitch = 0, yaw = 0, mayday = 0, nextTurb = 12, jolt = 0, announced = false;
       const inst = {
-        spawns: [[0, 0.2, -8], [0, 0.2, -3], [0, 0.2, 3], [0, 0.2, 8], [6, -0.7, 2], [-6, -0.7, 2], [11, -0.7, 2], [-11, -0.7, 2]],
+        spawns: [[0, 0.2, -8], [0, 0.2, -3], [0, 0.2, 3], [0, 0.2, 8], [6, -0.7, 3], [-6, -0.7, 3], [11, -0.7, 3], [-11, -0.7, 3]],
         hills: [[0, 0, 10, 3], [0, 0, -6, 3], [10, -0.9, 2, 3], [-10, -0.9, 2, 3]],
         cps: [[0, 0, 12, 3], [12, -0.9, 2, 3], [0, 0, -12, 3], [-12, -0.9, 2, 3]],
         objects: [['crate', 0, 1, 5], ['tnt', 4, 0, 1.5], ['tnt', -4, 0, 1.5], ['beach', 0, 1, -10], ['fish', 9, 0, 3], ['banana', -9, 0, 2], ['bowling', 0, 1, -1]],
@@ -259,7 +277,7 @@ export const MAPS = {
           }
           if (c.ground) { c.ground.material.map.offset.y -= dt * 0.15;  }
           if (mayday) {
-            const e = c.xform([-7, -2.1, 3]);
+            const e = c.xform([-7 * S, -2.1, 3 * S]);
             view.fx.fire(e[0], e[1] + 0.5, e[2], 1.2);
             if (Math.random() < 0.6) view.fx.smoke(e[0], e[1] + 1, e[2] - 1, 1.5, '#333', 3, [0, 2, -25]);
           }
@@ -272,7 +290,7 @@ export const MAPS = {
 
   // ---------------------------------------------------------------- ICE
   ice: {
-    name: 'Frozen Floe', icon: '🧊', desc: 'Super slippery ice. Tiles crack and sink. Blizzards blow you around.',
+    name: 'Frozen Floe', icon: '🧊', scale: 1.5, desc: 'Super slippery ice. Tiles crack and sink. Blizzards blow you around.',
     theme: { skyTop: '#7fa6c9', skyBot: '#eaf6ff', fog: '#dcefff', fogNear: 40, fogFar: 160, sun: '#ffffff', sunI: 2.2, hemiSky: '#e0f2ff', hemiGround: '#6b8fb0', hemiI: 1.1, sunDir: [0.4, 1, 0.6], ambient: 'snow' },
     traction: 0.2,
     build(B, ctx) {
@@ -284,7 +302,7 @@ export const MAPS = {
         const x = off + i * S, z = off + j * S, r = raised.has(i + ',' + j);
         const h = r ? 2.6 : 1.2, top = r ? 1.4 : 0;
         const b = B.box(3.4, h, 3.4, x, top - h / 2, z, { color: r ? '#eef9ff' : '#bfe6fb', tex: 'ice', pmat: 'ice', rough: 0.12, metal: 0.1, texScale: 0 });
-        tiles.push({ x, z, top, h, raised: r, mesh: b.mesh, body: b.body, st: 0, t: 0, y0: top - h / 2 });
+        tiles.push({ x: x * B.s, z: z * B.s, top, h, raised: r, mesh: b.mesh, body: b.body, st: 0, t: 0, y0: top - h / 2 });
         if (r && B.vis) {
           B.sphere(0.6, x, top + 0.6, z, { color: '#ffffff', noPhys: true });
           B.sphere(0.42, x, top + 1.45, z, { color: '#ffffff', noPhys: true });
@@ -354,7 +372,7 @@ export const MAPS = {
 
   // ---------------------------------------------------------------- WRECKING YARD
   yard: {
-    name: 'Wrecking Yard', icon: '🏗️', desc: 'A swinging wrecking ball, a spinning sweeper and conveyor belts to doom.',
+    name: 'Wrecking Yard', icon: '🏗️', scale: 1.5, desc: 'A swinging wrecking ball, a spinning sweeper and conveyor belts to doom.',
     theme: { skyTop: '#f39c50', skyBot: '#ffe3b3', fog: '#f7d6a8', fogNear: 50, fogFar: 170, sun: '#ffe2b8', sunI: 2.4, hemiSky: '#ffd9a8', hemiGround: '#544', hemiI: 0.9, sunDir: [-0.6, 0.8, 0.3], ambient: 'dust' },
     build(B) {
       const metal = { color: '#9aa3ad', tex: 'metal', metal: 0.5, rough: 0.5, texScale: 2 };
@@ -378,7 +396,7 @@ export const MAPS = {
       }
       // sweeper
       B.cyl(0.55, 0.7, 1.6, 0, 0.8, 0, { color: '#2d3436', metal: 0.6 });
-      const sweep = B.box(11.6, 0.35, 0.35, 0, 0.45, 0, { kin: true, color: '#ffcc00', tex: 'stripes', ud: { hazard: 11 }, texScale: 0 });
+      const sweep = B.box(12.4 / B.s, 0.35, 0.35, 0, 0.45, 0, { kin: true, color: '#ffcc00', tex: 'stripes', ud: { hazard: 11 }, texScale: 0 });
       // wrecking ball
       const ball = B.sphere(1.25, 0, 1.5, 0, { kin: true, color: '#2d3436', metal: 0.7, rough: 0.3, ud: { hazard: 22 } });
       let rope = null;
@@ -391,10 +409,11 @@ export const MAPS = {
         B.box(200, 1, 200, 0, -22, 0, { color: '#3d3027', noPhys: true, cast: false });
         for (let i = 0; i < 10; i++) { const a = i / 10 * PI * 2; B.box(4, 10 + (i % 3) * 8, 4, Math.sin(a) * 40, -10, Math.cos(a) * 40, { color: ['#c0392b', '#2980b9', '#27ae60'][i % 3], tex: 'metal', noPhys: true, cast: false }); }
       }
-      const PIV = [0, 14, 0], L = 12.5;
+      pad(B, 10.5, 0, 3); pad(B, -10.5, 0, -3);
+      const PIV = [0, 14, 0], L = 12.5, LH = L * B.s;
       let th = 0, ph = 0, sa = 0, beltOff = 0;
       const place = (dt) => {
-        const x = Math.sin(th) * L * Math.cos(ph), y = PIV[1] - Math.cos(th) * L, z = Math.sin(th) * L * Math.sin(ph);
+        const x = Math.sin(th) * LH * Math.cos(ph), y = PIV[1] - Math.cos(th) * L, z = Math.sin(th) * LH * Math.sin(ph);
         if (ball.body) { if (dt) driveKinematic(ball.body, x, y, z, 0, 0, 0, 1, dt); else ball.body.position.set(x, y, z); }
         if (ball.mesh) {
           ball.mesh.position.set(x, y, z);
@@ -412,7 +431,7 @@ export const MAPS = {
         cps: [[8, 2.5, -8, 2.8], [8, 0, 8, 3], [-8, 2.5, 8, 2.8], [-8, 0, -8, 3]],
         objects: [['crate', -9, 0.6, -9], ['crate', -9, 1.6, -9], ['crate', -8, 0.6, -10], ['anvil', 9, 3, -9], ['bowling', 3, 0.6, -10], ['bowling', -3, 0.6, 10],
           ['tnt', 10, 0.6, 2], ['tnt', -10, 0.6, -2], ['fish', 2, 0.6, 10], ['banana', 0, 0.3, 4], ['duck', -8, 3, 8]],
-        center: [0, 0], bound: 70, cause: 'fall', killY: () => -10,
+        center: [0, 0], bound: 70, cause: 'fall', killY: () => -10, pads: [[10.5, 0, 3, 15, 2], [-10.5, 0, -3, 15, 2]],
         update(dt, t) {
           th = 0.85 * Math.sin(t * 1.1); ph = t * 0.21; sa = t * Math.min(2.2, 1.1 + t * 0.006);
           place(dt);
@@ -429,7 +448,7 @@ export const MAPS = {
 
   // ---------------------------------------------------------------- MOON
   moon: {
-    name: 'Moon Base', icon: '🌙', desc: 'Low gravity! Meteor showers, jump pads and gravity flux.',
+    name: 'Moon Base', icon: '🌙', scale: 1.5, desc: 'Low gravity! Meteor showers, jump pads and gravity flux.',
     theme: { skyTop: '#000004', skyBot: '#0b0f2a', fog: '#050818', fogNear: 120, fogFar: 400, sun: '#ffffff', sunI: 2.8, hemiSky: '#8fa0ff', hemiGround: '#222', hemiI: 0.6, sunDir: [-0.7, 0.8, 0.4], ambient: 'stars', stars: true },
     gravity: -7.5,
     build(B) {
@@ -449,10 +468,7 @@ export const MAPS = {
       if (B.vis) {
         for (const [x, z, r] of [[4, 4, 2], [-5, 5, 1.5], [-9, -9, 2.5], [10, -2, 1.3], [2, -10, 1.8], [-11, 2, 1.2]])
           B.cyl(r, r * 0.85, 0.06, x, 0.03, z, { color: '#7d7d85', noPhys: true, cast: false });
-        for (const [x, z] of pads) {
-          B.cyl(1.2, 1.2, 0.16, x, 0.08, z, { color: '#00e5ff', emissive: '#00e5ff', ei: 1.2, noPhys: true });
-          B.cyl(1.4, 1.5, 0.12, x, 0.03, z, { color: '#333', noPhys: true });
-        }
+        for (const [x, z] of pads) pad(B, x, 0, z);
         for (const s of [-1, 1]) B.cyl(3.05, 3.05, 0.3, 7 * s, 0.3, -5, { color: '#5dade2', emissive: '#1b4f72', noPhys: true, metal: 0.6 });
         B.cyl(0.08, 0.08, 6, 7, 4, -5, { color: '#ccc', noPhys: true }); B.sphere(0.3, 7, 7, -5, { color: '#ff3b3b', emissive: '#ff0000', noPhys: true });
         B.sphere(35, -140, 70, -240, { color: '#3d7bd9', emissive: '#0a2a66', ei: 0.4, tex: 'grass', noPhys: true, cast: false });
@@ -462,16 +478,17 @@ export const MAPS = {
         stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 1.6, sizeAttenuation: false, fog: false }));
         B.root.add(stars); B.geos.push(sg);
       }
-      let nextMeteor = 6, flux = 0, padCd = {}, fluxAnn = -1;
+      let nextMeteor = 6, flux = 0, fluxAnn = -1;
+      const S = B.s;
       return {
         spawns: ring(8, 6, 0.1, 0.3), hills: [[0, 0, 0, 3.5], [0, 2, 8, 2.5], ...isl.map(p => [...p, 2.6])],
         cps: [isl[0], [pads[1][0], 0, pads[1][1]], isl[1], [pads[2][0], 0, pads[2][1]], isl[2], [pads[3][0], 0, pads[3][1]], isl[3], [pads[0][0], 0, pads[0][1]]].map(p => [...p, 2.6]),
         objects: [['crate', 3, 0.6, 3], ['crate', -3, 0.6, -2], ['beach', 0, 0.8, -3], ['bowling', 5, 0.6, -10], ['tnt', -4, 0.6, 9], ['anvil', 2, 2.5, 8], ['fish', -10, 0.6, -2], ['duck', 9, 0.6, 3]],
-        center: [0, 0], bound: 80, cause: 'space', killY: () => -25,
+        center: [0, 0], bound: 80, cause: 'space', killY: () => -25, pads: pads.map(([x, z]) => [x, 0, z, 13]),
         update(dt, t, sim) {
           if (t > nextMeteor) {
             nextMeteor = t + 2.5 + sim.rng() * 2.5;
-            const a = sim.rng() * PI * 2, r = sim.rng() * 16, to = [Math.sin(a) * r, 0, Math.cos(a) * r];
+            const a = sim.rng() * PI * 2, r = sim.rng() * 16 * S, to = [Math.sin(a) * r, 0, Math.cos(a) * r];
             const b = sim.rng() * PI * 2, from = [to[0] + Math.sin(b) * 25, 45, to[2] + Math.cos(b) * 25];
             const v = ballistic(from, to, 1.9, sim.world.gravity.y);
             sim.spawnObj('meteor', from[0], from[1], from[2], v[0], v[1], v[2]);
@@ -480,13 +497,6 @@ export const MAPS = {
           flux = cyc < 8 ? 1 : 0;
           if (flux && fluxAnn !== Math.floor((t - 35) / 40)) { fluxAnn = Math.floor((t - 35) / 40); sim.announce('🌀 GRAVITY FLUX', 'Everything is floaty...'); }
           sim.world.gravity.y = flux ? -2.2 : -7.5;
-          for (const a of sim.actors) {
-            if (a.state !== 'stand') continue;
-            const p = a.ctrl.position;
-            for (const [x, z] of pads) if (Math.hypot(p.x - x, p.z - z) < 1.3 && p.y < 1.5 && !(padCd[a.id] > t)) {
-              a.ctrl.velocity.y = 13; padCd[a.id] = t + 0.6; sim.fx('pad', x, 0.2, z);
-            }
-          }
         },
         state: () => [flux],
         apply(s) { flux = s[0]; },
@@ -497,11 +507,11 @@ export const MAPS = {
 
   // ---------------------------------------------------------------- PIRATE
   pirate: {
-    name: 'Pirate Cove', icon: '🏴‍☠️', desc: 'A rocking ship under cannon fire. Walk the plank!',
+    name: 'Pirate Cove', icon: '🏴‍☠️', scale: 1.4, desc: 'A rocking ship under cannon fire. Walk the plank!',
     theme: { skyTop: '#3d8ed8', skyBot: '#bfe2f5', fog: '#a9d3ea', fogNear: 60, fogFar: 220, sun: '#fff2d6', sunI: 2.5, hemiSky: '#cde8ff', hemiGround: '#20506e', hemiI: 1.0, sunDir: [0.6, 0.9, -0.2], ambient: 'spray' },
     build(B, ctx) {
       const ffa = ctx.mode === 'ffa';
-      const c = rig(B, [0, -2, 0]);
+      const c = rig(B, [0, -2, 0]), S = B.s;
       const wood = { comp: c, color: '#b9834f', tex: 'planks', texScale: 2 };
       const dark = { comp: c, color: '#5b3a1e', noPhys: true };
       B.box(9, 1, 26, 0, -0.5, 0, wood);
@@ -527,20 +537,21 @@ export const MAPS = {
         B.box(5, 4, 0.12, 0, 7.6, -9.2, { comp: c, color: '#f3e7c9', noPhys: true });
         B.cyl(0.12, 0.12, 8, 0, 10.2, 3.2, { comp: c, color: '#6d4422', rz: PI / 2, noPhys: true });
         B.box(1.6, 1, 0.05, 0.8, 12.6, 3, { comp: c, color: '#111', noPhys: true });
-        enemy = new THREE.Group(); enemy.position.set(44, -1.5, 0); enemy.rotation.y = 0.2; B.root.add(enemy);
+        enemy = new THREE.Group(); enemy.position.set(44 * S, -1.5, 0); enemy.rotation.y = 0.2; B.root.add(enemy);
         B.box(8, 4, 22, 0, -1, 0, { color: '#2d1f14', parent: enemy, noPhys: true });
         B.cyl(0.3, 0.3, 12, 0, 6, 0, { color: '#2d1f14', parent: enemy, noPhys: true });
         B.box(6, 4.5, 0.12, 0, 7, 0.4, { color: '#222', parent: enemy, noPhys: true });
         for (let i = 0; i < 9; i++) { const a = i * 0.7, r = 90 + i * 10; B.cyl(4 + i % 4, 14 + i % 5 * 3, 10 + i % 3 * 6, Math.sin(a) * r, -3, Math.cos(a) * r - 40, { color: i % 2 ? '#3f8f4f' : '#d8c38b', noPhys: true, cast: false, flat: true, seg: 7 }); }
       }
       const wfn = water(B, -2.6, '#1679b8', 0.35);
+      pad(B, -2.2, 0, 8, { comp: c });
       let roll = 0, pitch = 0, heave = 0, nextFire = 8, storm = 0;
       return {
         spawns: [[2, 0.1, -3], [-2, 0.1, 3], [2, 0.1, 6], [-2, 0.1, -1], [0, 1.7, -10], [0, 0.1, 11], [2.5, 0.1, 2], [-2.5, 0.1, 8]],
         hills: [[0, 1.6, -10, 2.8], [0, 0, 1, 3], [0, 0, 12, 2.6], [7.5, 0, 0, 1.6]],
         cps: [[0, 0, 13, 2.6], [7.5, 0, 0, 1.8], [0, 1.6, -10.5, 3], [-2.5, 0, 0, 3]],
         objects: [['tnt', -3, 0.6, -5], ['tnt', 3, 0.6, 5], ['crate', -3, 0.6, 5], ['crate', 3, 0.6, -5], ['fish', 0, 0.6, 7], ['fish', 0, 2, -10], ['banana', 0, 0.3, -2], ['bowling', -2, 0.6, 11], ['duck', 1, 0.6, 1]],
-        center: [0, 0], bound: 80, cause: 'water', killY: () => -2.4,
+        center: [0, 0], bound: 80, cause: 'water', killY: () => -2.4, pads: [[-2.2, 0, 8, 15, 2]],
         xform: (p) => c.xform(p),
         update(dt, t, sim) {
           if (ffa && t > 100 && !storm) { storm = 1; sim.announce('⛈️ A STORM ROLLS IN', 'Hold onto your hats!'); }
@@ -551,8 +562,8 @@ export const MAPS = {
             nextFire = t + 5 + sim.rng() * 4;
             const n = 1 + Math.floor(sim.rng() * 3);
             for (let i = 0; i < n; i++) {
-              const from = [40, 1.5, -8 + sim.rng() * 16];
-              const to = c.xform([(sim.rng() - 0.5) * 6, 0.4, (sim.rng() - 0.5) * 20]);
+              const from = [40 * S, 1.5, (-8 + sim.rng() * 16) * S];
+              const to = c.xform([(sim.rng() - 0.5) * 6 * S, 0.4, (sim.rng() - 0.5) * 20 * S]);
               const v = ballistic(from, to, 1.5, sim.world.gravity.y);
               sim.spawnObj('cannonball', from[0], from[1], from[2], v[0], v[1], v[2], { life: 9 });
               sim.fx('cannon', from[0], from[1], from[2]);
