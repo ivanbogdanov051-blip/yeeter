@@ -33,6 +33,43 @@ function detour(sim, a, dx, dz, c) {
   }
   const l = Math.max(0.1, Math.hypot(cx, cz)); return [cx / l, cz / l];
 }
+// can I just walk there? Sample the ground along the way; a gap wider than a jump means no
+function walkable(sim, a, gx, gz) {
+  const p = a.ctrl.position, feet = p.y - CTRL_FOOT, dx = gx - p.x, dz = gz - p.z, L = Math.hypot(dx, dz);
+  const n = Math.min(24, Math.ceil(L / 1.6)); let miss = 0;
+  for (let i = 1; i <= n; i++) {
+    const t = i / n, g = groundAt(sim, p.x + dx * t, feet + 1.5, p.z + dz * t);
+    if (g === null || g < feet - 2.5) { if (++miss * L / n > 4.2) return false; } else miss = 0;
+  }
+  return true;
+}
+// aimed launch pads are shortcuts over gaps: when the goal can't be walked to, find a pad I can walk to
+// whose landing spot is still there and brings me closer (several hops chain up over later re-plans)
+const xf = (sim, q) => sim.map.xform ? sim.map.xform(q) : q;
+function padPlan(sim, a, goal, fun) {
+  const pads = sim.map.pads; if (!pads || !pads.some(pd => pd.length > 6)) return null;
+  const p = a.ctrl.position, feet = p.y - CTRL_FOOT, far = Math.hypot(goal[0] - p.x, goal[1] - p.z);
+  if (!fun && (far < 5 || walkable(sim, a, goal[0], goal[1]))) return null;
+  const opts = [];
+  for (const pd of pads) {
+    if (pd.length <= 6) continue;
+    const w = xf(sim, pd), dp = Math.hypot(w[0] - p.x, w[2] - p.z);
+    if (dp > (fun ? 16 : 30) || Math.abs(w[1] - feet) > 2.5) continue;
+    const land = xf(sim, [pd[5], pd[7] ?? pd[1], pd[6]]), rest = Math.hypot(goal[0] - land[0], goal[1] - land[2]);
+    if (!fun && rest > far - 3) continue;
+    if (fun && Math.hypot(land[0] - p.x, land[2] - p.z) < 8) continue;
+    opts.push({ pd, w, land, dp, c: dp + (fun ? Math.random() * 10 : rest) });
+  }
+  opts.sort((x, y) => x.c - y.c);
+  for (const o of opts.slice(0, 3)) {
+    // the landing spot has crumbled away? (look around it a little: it may sit right on a seam between tiles)
+    const okAt = (dx, dz) => { const g = groundAt(sim, o.land[0] + dx, o.land[1] + 1, o.land[2] + dz); return g !== null && g > o.land[1] - 1.5; };
+    if (!okAt(0, 0) && !(okAt(0.6, 0.6) && okAt(-0.6, -0.6))) continue;
+    if (o.dp > 2 && !walkable(sim, a, o.w[0], o.w[2])) continue;
+    return { w: o.w, land: o.land, until: 0 };
+  }
+  return null;
+}
 // how close a bot wants to be before using its forged attack
 function forgeReach(f) {
   if (f.trick === 'decoy') return 3; // drop the decoy right next to them
@@ -140,6 +177,20 @@ export function botThink(sim, a, dt) {
     if (!ai.wander || R() < 0.01) { const an = R() * Math.PI * 2, r = R() * 6; ai.wander = [c[0] + Math.sin(an) * r, c[1] + Math.cos(an) * r]; }
     goal = ai.wander;
   }
+  // launch pads: hop over gaps to reach the goal, and now and then just for fun
+  if (a.padFly || (sim.padCd[a.id] || 0) > sim.t) { ai.pad = null; goal = [ai.flyTo?.[0] ?? goal[0], ai.flyTo?.[1] ?? goal[1]]; chase = false; }
+  else if (sim.map.pads?.length && !a.holding && a.grounded) {
+    if (ai.pad && (ai.clock > ai.pad.until || (ai.padT ?? 0) <= ai.clock && !ai.pad.fun && R() < 0.3)) ai.pad = null;
+    if (!ai.pad && (ai.padT ?? 0) <= ai.clock) {
+      ai.padT = ai.clock + rr(0.6, 1.1);
+      ai.pad = padPlan(sim, a, goal, false);
+      const calm = !tgt || d2(pos(tgt)) > 3 || ai.idleT > 0;
+      if (!ai.pad && calm && m !== 'race' && m !== 'koth' && R() < (ai.persona === 'chaos' ? 0.2 : 0.07)) { ai.pad = padPlan(sim, a, goal, true); if (ai.pad) ai.pad.fun = true; }
+      if (ai.pad) ai.pad.until = ai.clock + 9;
+    }
+  }
+  if (ai.pad && !a.padFly) { goal = [ai.pad.w[0], ai.pad.w[2]]; chase = false; ai.flyTo = [ai.pad.land[0], ai.pad.land[2]]; }
+  const padNear = !!ai.pad && d2({ x: ai.pad.w[0], z: ai.pad.w[2] }) < 4.5;
   // the floor under me is about to drop: get off it (sharper bots notice sooner)
   if (sim.crumbling?.length && R() < L.edge) {
     const cr = sim.crumbleAt(p.x, p.z);
@@ -239,7 +290,7 @@ export function botThink(sim, a, dt) {
       for (const o of others) if (o.state === 'stand' && d2(pos(o)) < 3 && (o.chg || o.dashT > 0 || o.kickT > 0 || (inf && o.zom))) { press(ai, B.SHIELD, 0.05); break; }
     }
     // ---- edge awareness (easy bots sometimes don't look)
-    if (dist > 0.4 && a.grounded && R() < L.edge) {
+    if (dist > 0.4 && a.grounded && R() < L.edge && !padNear) {
       const feet = p.y - CTRL_FOOT;
       const ahead = groundAt(sim, p.x + inp.mx * 2.1, feet, p.z + inp.mz * 2.1);
       const high = groundAt(sim, p.x + inp.mx * 1.2, feet + 3.6, p.z + inp.mz * 1.2);
@@ -255,25 +306,27 @@ export function botThink(sim, a, dt) {
     }
     const hs = Math.hypot(a.ctrl.velocity.x, a.ctrl.velocity.z);
     // momentum check: about to slide/run off an edge? steer back toward the middle
-    if (hs > 2.2 && R() < L.edge && !safeAhead(sim, a, a.ctrl.velocity.x / hs, a.ctrl.velocity.z / hs, 1.0 + hs * 0.25)) {
+    if (hs > 2.2 && R() < L.edge && !padNear && !safeAhead(sim, a, a.ctrl.velocity.x / hs, a.ctrl.velocity.z / hs, 1.0 + hs * 0.25)) {
       const [x, z] = detour(sim, a, a.ctrl.velocity.x / hs, a.ctrl.velocity.z / hs, c); inp.mx = x; inp.mz = z; ai.mx = inp.mx; ai.mz = inp.mz;
       ai.btn = ai.btn.filter(x => x.m !== B.JUMP);
     }
     // in the air and about to come down on nothing: pull back toward the ground we left
-    if (!a.grounded && hs > 1.5 && R() < L.edge && !safeAhead(sim, a, a.ctrl.velocity.x / hs, a.ctrl.velocity.z / hs, Math.min(3, hs * 0.3))) {
+    if (!a.grounded && !a.padFly && hs > 1.5 && R() < L.edge && !safeAhead(sim, a, a.ctrl.velocity.x / hs, a.ctrl.velocity.z / hs, Math.min(3, hs * 0.3))) {
       const [x, z] = detour(sim, a, a.ctrl.velocity.x / hs, a.ctrl.velocity.z / hs, c); inp.mx = x; inp.mz = z; ai.mx = x; ai.mz = z;
     }
     if (dist > 1 && hs < 0.6) ai.stuck += dt; else ai.stuck = 0;
-    const safeJump = () => hs < 1 || safeAhead(sim, a, a.ctrl.velocity.x / hs, a.ctrl.velocity.z / hs, 2.5);
+    // never hop forward off an edge just because we got stuck against it
+    const safeJump = () => hs < 1 ? (Math.hypot(inp.mx, inp.mz) < 0.1 || safeAhead(sim, a, inp.mx, inp.mz, 2.5)) : safeAhead(sim, a, a.ctrl.velocity.x / hs, a.ctrl.velocity.z / hs, 2.5);
     if (ai.stuck > 0.6) { if (safeJump()) press(ai, B.JUMP, 0.1); ai.stuck = 0; ai.wander = null; }
     if (R() < (ai.persona === 'chaos' ? 0.01 : 0.002) && safeJump()) press(ai, B.JUMP, 0.1);
   }
-  if (sim.has(a, 'jet') && !a.grounded && a.airT > 0.2 && a.jetFuel > 0.05 && R() < L.edge + 0.05 && groundAt(sim, p.x, p.y - CTRL_FOOT, p.z) === null) {
+  if (sim.has(a, 'jet') && !a.grounded && !a.padFly && a.airT > 0.2 && a.jetFuel > 0.05 && R() < L.edge + 0.05 && groundAt(sim, p.x, p.y - CTRL_FOOT, p.z) === null) {
     inp.b |= B.JET;
     const cx = c[0] - p.x, cz = c[1] - p.z, l = Math.max(0.1, Math.hypot(cx, cz)); inp.mx = cx / l; inp.mz = cz / l; inp.yaw = Math.atan2(inp.mx, inp.mz);
   }
   for (const x of ai.btn) if (x.from <= ai.clock) inp.b |= x.m;
   // glider owners hold jump on long falls
   if (!a.grounded && a.airT > 0.35 && a.ctrl.velocity.y < -3 && sim.has(a, 'glide')) inp.b |= B.JUMP;
+  if (a.padFly) inp.b &= ~(B.JUMP | B.JET); // riding a pad's arc: don't spoil it
   sim.setInput(a.id, inp);
 }

@@ -36,6 +36,14 @@ function pad(B, x, y, z, o = {}) {
   if (!B.vis) return;
   B.cyl(1.2 / B.s, 1.2 / B.s, 0.16, x, y + 0.08, z, { color: '#00e5ff', emissive: '#00e5ff', ei: 1.4, noPhys: true, comp: o.comp });
   B.cyl(1.45 / B.s, 1.55 / B.s, 0.12, x, y + 0.03, z, { color: '#2d3436', noPhys: true, comp: o.comp });
+  // aimed pads show an arrow pointing where they throw you
+  if (o.to) {
+    const ry = Math.atan2((o.to[0] - x) * B.s, (o.to[1] - z) * B.s), ax = Math.sin(ry), az = Math.cos(ry);
+    for (const k of [0, 1]) for (const sd of [-1, 1]) {
+      const d = (-0.25 + k * 0.6) / B.s;
+      B.box(0.18 / B.s, 0.05, 0.62 / B.s, x + ax * d - az * sd * 0.22 / B.s, y + 0.19, z + az * d + ax * sd * 0.22 / B.s, { color: '#063a56', rough: 0.6, noPhys: true, ry: ry + sd * 0.7, comp: o.comp });
+    }
+  }
 }
 // ---- floors that fall apart: every slab is a breakable piece flagged `floor`. The sim crumbles them
 // over the round (outermost first), explosions punch holes in them, and anything standing on one drops with it.
@@ -45,14 +53,15 @@ function slab(B, w, h, d, x, top, z, o) {
   const e = B.brk[B.brk.length - 1]; e.floor = true; e.core = !!o.core;
   return e;
 }
-// square grid of slabs covering [-R, R]², skipping the solid core |x|,|z| < core (and any cell skip() rejects)
-function slabGrid(B, R, cell, core, top, h, o, alt = o, skip = null) {
+// square grid of slabs covering [-R, R]², skipping the solid core |x|,|z| < core (and any cell skip() rejects);
+// cells where keep(x, z) is true are core tiles that never crumble
+function slabGrid(B, R, cell, core, top, h, o, alt = o, skip = null, keep = null) {
   const n = Math.round(2 * R / cell);
   for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
     const x = -R + cell * (i + 0.5), z = -R + cell * (j + 0.5);
     if (Math.abs(x) < core && Math.abs(z) < core) continue;
     if (skip && skip(x, z)) continue;
-    slab(B, cell - 0.06, h, cell - 0.06, x, top + ((i + j) % 2) * 0.02, z, (i + j) % 2 ? alt : o);
+    slab(B, cell - 0.06, h, cell - 0.06, x, top + ((i + j) % 2) * 0.02, z, { ...((i + j) % 2 ? alt : o), core: !!(keep && keep(x, z)) });
   }
 }
 // a w×d rectangle of nx×nz slabs centred on (x0, z0); cells where core(x, z) is true never crumble and cannot be blown up
@@ -88,7 +97,8 @@ export function buildMap(id, B, ctx) {
   inst.hills = inst.hills.map(h => [h[0] * s, h[1], h[2] * s, h[3] * Math.min(1.3, s)]);
   inst.cps = inst.cps.map(c => [c[0] * s, c[1], c[2] * s, c[3] * Math.min(1.3, s)]);
   inst.objects = inst.objects.map(o => [o[0], o[1] * s, o[2], o[3] * s]);
-  inst.pads = (inst.pads || []).map(sc);
+  // a pad may carry an aim point [.., tx, tz(, ty)]: scale that too
+  inst.pads = (inst.pads || []).map(p => { const q = sc(p); if (p.length > 6) { q[5] = p[5] * s; q[6] = p[6] * s; } return q; });
   inst.center = [inst.center[0] * s, inst.center[1] * s];
   inst.bound *= s;
   return inst;
@@ -1418,7 +1428,7 @@ export const MAPS = {
       const cloud = { color: '#f4f8ff', tex: 'noise', texScale: 0, rough: 1 }, cloud2 = { color: '#dfeafa', tex: 'noise', texScale: 0, rough: 1 };
       // the courtyard: a solid fountain in the middle, stone slabs around it
       B.box(4, 2, 4, 0, -1, 0, st);
-      slabGrid(B, 10, 4, 2.5, 0, 1, st, st2);
+      slabGrid(B, 10, 4, 2.5, 0, 1, st, st2, null, (x, z) => Math.max(Math.abs(x), Math.abs(z)) < 5); // the ring round the fountain stays: pads land you there
       B.cyl(1.6, 1.8, 0.8, 0, 0.4, 0, { color: '#bfc8d6', rough: 0.4, brk: 40 });
       B.sphere(0.8, 0, 1.6, 0, { ico: 0, color: '#8ff0ff', emissive: '#4fd8ff', ei: 1.4, rough: 0.1, brk: 20 });
       // low battlements with gaps (breakable) and four towers
@@ -1433,9 +1443,12 @@ export const MAPS = {
       for (const [cx, cz] of CL) slabRect(B, cx, cz, 8, 8, 2, 2, 0, 1, cloud, cloud2);
       const RB = ['#ff5e5e', '#ffb347', '#ffe66d', '#6ee7a0', '#5ab8ff', '#a78bfa'];
       for (const s of [-1, 1]) for (let i = 0; i < 6; i++) for (let j = 0; j < 2; j++)
-        slab(B, 0.48, 0.4, 2.48, (i - 2.5) * 0.5, 0, s * (11.25 + j * 2.5), { color: RB[i], emissive: RB[i], ei: 0.3, rough: 0.5, hp: 25 });
-      const PADS = [[8.2, 0, 0], [-8.2, 0, 0], [19, 0, 0], [-19, 0, 0], [0, 0, 19], [0, 0, -19]];
-      for (const [x, y, z] of PADS) pad(B, x, y, z);
+        slab(B, 0.73, 0.4, 2.48, (i - 2.5) * 0.75, 0, s * (11.25 + j * 2.5), { color: RB[i], emissive: RB[i], ei: 0.3, rough: 0.5, hp: 25 });
+      // aimed pads: [x, y, z, up speed, -, land x, land z]. The castle pads throw you onto the east and west islands;
+      // every island has one on its outer side that throws you back to the middle of the castle
+      const PADS = [[8.2, 0, 0, 15, 0, 18, 0], [-8.2, 0, 0, 15, 0, -18, 0],
+        [21, 0, 0, 16, 0, 3, 0], [-21, 0, 0, 16, 0, -3, 0], [0, 0, 21, 16, 0, 0, 3], [0, 0, -21, 16, 0, 0, -3]];
+      for (const p of PADS) pad(B, p[0], p[1], p[2], { to: [p[5], p[6]] });
       const storm = [];
       if (B.vis) {
         // puffy cloud edges, a sea of clouds below, the sun
@@ -1462,12 +1475,21 @@ export const MAPS = {
       };
       const inst = {
         spawns: ring(8, 6.5, 0.1, 0.4),
-        hills: [[0, 0, -6, 2.4], [0, 0, -19, 2.4], [0, 0, 19, 2.4], [19, 0, 0, 2.2]],
+        hills: [[0, 0, -6, 2.4], [0, 0, -18.4, 2.2], [0, 0, 18.4, 2.2], [18.4, 0, 0, 2.2]],
         cps: [[0, 0, -19, 2.6], [19, 0, 0, 2.6], [0, 0, 19, 2.6], [-19, 0, 0, 2.6]],
         objects: [['crate', 5, 0.6, 5], ['crate', -5, 0.6, -5], ['tnt', 6, 0.6, -6], ['tnt', -19, 0.6, 2], ['beach', -6, 0.8, 6], ['banana', 3, 0.3, -3], ['duck', 19, 0.6, 2], ['bowling', 0, 0.6, 18], ['anvil', 2, 0.6, -18]],
-        center: [0, 0], bound: 70, cause: 'fall', killY: () => -14, pads: PADS.map(p => [...p, 15, 9]),
-        danger(x, y, z) {
-          for (let i = 0; i < N; i++) if (sw[i] > 0 && sw[i] <= 1) { const dx = x - sx[i], dz = z - sz[i], d = Math.hypot(dx, dz); if (d < 4.5) return [x + dx / (d || 1) * 6, z + dz / (d || 1) * 6]; }
+        center: [0, 0], bound: 70, cause: 'fall', killY: () => -14, pads: PADS,
+        danger(x, y, z, sim) {
+          // run out of the ring, but toward ground: straight away first, then turning until there's floor there
+          for (let i = 0; i < N; i++) if (sw[i] > 0 && sw[i] <= 1) {
+            const dx = x - sx[i], dz = z - sz[i], d = Math.hypot(dx, dz) || 1; if (d >= 4.5) continue;
+            for (const an of [0, 0.7, -0.7, 1.4, -1.4, 2.1, -2.1]) {
+              const c = Math.cos(an), s = Math.sin(an), ux = (dx * c - dz * s) / d, uz = (dz * c + dx * s) / d;
+              const gy = sim?.groundAt ? sim.groundAt(x + ux * 6, y + 2, z + uz * 6, 6) : 0;
+              if (gy != null && gy > y - 3) return [x + ux * 6, z + uz * 6];
+            }
+            return null; // nowhere safe to run: stay put and hope
+          }
           return null;
         },
         update(dt, t, sim) {

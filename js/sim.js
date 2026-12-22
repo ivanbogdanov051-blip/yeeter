@@ -135,6 +135,7 @@ export class Sim {
     else if (!on && a.ctrlIn) { this.world.removeBody(a.ctrl); a.ctrlIn = false; }
   }
   setRag(a, on) {
+    if (on) a.padFly = false; // knocked out of a pad arc
     if (on && !a.partsIn) { for (const p of a.parts) this.world.addBody(p); for (const j of a.joints) this.world.addConstraint(j); a.partsIn = true; }
     else if (!on && a.partsIn) { for (const j of a.joints) this.world.removeConstraint(j); for (const p of a.parts) this.world.removeBody(p); a.partsIn = false; }
   }
@@ -294,7 +295,12 @@ export class Sim {
         if ((a.skidT -= dt) <= 0) { a.skidT = 0.12; this.fx('skid', c.position.x, c.position.y - CTRL_FOOT, c.position.z); }
       }
       const f = 1 - Math.exp(-k * dt);
-      if (a.zipT > 0) { a.zipT -= dt; if (a.grounded && a.zipT < 0.2) a.zipT = 0; } // grapple zip keeps its momentum
+      if (a.zipT > 0) {
+        a.zipT -= dt; if (a.grounded && a.zipT < 0.2) a.zipT = 0; // grapple zip keeps its momentum
+        // riding an aimed pad: steer the arc so a bump in the air (a crate, another flyer) can't drop you short
+        const rem = a.padFly ? a.padEnd - this.t : 0;
+        if (rem > 0.08) { v.x = (a.padTo[0] - c.position.x) / rem; v.z = (a.padTo[2] - c.position.z) / rem; }
+      }
       else if (a.climbT > 0) { a.climbT -= dt; v.x = a.climbD[0]; v.z = a.climbD[1]; if (a.grounded && a.climbT < 0.45) a.climbT = 0; } // carry over the lip
       else { v.x += (tx - v.x) * f; v.z += (tz - v.z) * f; }
     }
@@ -312,18 +318,19 @@ export class Sim {
         v.set(wall.x * 8.5 + mx * 2, jv * 0.95, wall.z * 8.5 + mz * 2);
         this.fx('walljump', c.position.x - wall.x * 0.4, c.position.y, c.position.z - wall.z * 0.4);
       } else if (this.has(a, 'djump') && a.jumps > 0) {
-        a.jumps = 0; v.y = jv * 0.95; this.fx('djump', c.position.x, c.position.y - CTRL_FOOT, c.position.z);
+        a.jumps = 0; v.y = jv * 0.95; if (a.padFly) a.zipT = 0; this.fx('djump', c.position.x, c.position.y - CTRL_FOOT, c.position.z);
       }
     }
     // glider: hold jump while falling to drift down slowly
     a.gliding = !frozen && !a.grounded && a.airT > 0.25 && (v.y < -1.5 || a.gliding) && (inp.b & B.JUMP) && !a.holding && a.poundT <= 0 && a.kickT <= 0 && this.has(a, 'glide');
-    if (a.gliding) v.y += (-1.2 - v.y) * (1 - Math.exp(-20 * dt));
+    if (a.gliding) { v.y += (-1.2 - v.y) * (1 - Math.exp(-20 * dt)); if (a.padFly) a.zipT = 0; }
+    if ((a.grounded && this.t - (a.padFlyT || 0) > 0.3) || a.zipT <= 0) a.padFly = false;
     // jetpack: hold to thrust upward while there's fuel; it refuels on the ground
     a.jetOn = !frozen && !!(inp.b & B.JET) && a.jetFuel > 0 && this.has(a, 'jet') && a.poundT <= 0 && a.kickT <= 0;
     if (a.jetOn) {
       const top = 8.5 * (1 - this.carryMass(a) / 260);
       if (v.y < top) v.y += (top - v.y) * (1 - Math.exp(-7 * dt));
-      a.jetFuel -= dt; a.fallV = 0; a.gliding = false; a.slideT = 0;
+      a.jetFuel -= dt; a.fallV = 0; a.gliding = false; a.slideT = 0; if (a.padFly) a.zipT = 0;
       if ((this.tick & 7) === 0) this.fx('jet', c.position.x, c.position.y - CTRL_FOOT, c.position.z);
     } else if (a.grounded) a.jetFuel = Math.min(1.1, a.jetFuel + dt * 0.8);
     // facing
@@ -1744,7 +1751,12 @@ export class Sim {
         const w = this.map.xform ? this.map.xform(pd) : pd;
         if (Math.hypot(p.x - w[0], p.z - w[2]) < 1.35 && Math.abs(p.y - CTRL_FOOT - w[1]) < 0.7) {
           const v = a.ctrl.velocity, f = pd[4] || 0;
-          v.y = pd[3]; v.x += Math.sin(a.yaw) * f; v.z += Math.cos(a.yaw) * f;
+          if (pd.length > 6) {
+            // aimed pad: a fixed arc that lands on its target whatever you hold (gliding, a jetpack or a double jump take back control)
+            const tg = this.map.xform ? this.map.xform([pd[5], pd[7] ?? pd[1], pd[6]]) : [pd[5], pd[7] ?? pd[1], pd[6]];
+            const g = Math.abs(this.world.gravity.y) || 22, vy = pd[3], T = (vy + Math.sqrt(Math.max(0, vy * vy - 2 * g * (tg[1] - (p.y - CTRL_FOOT))))) / g;
+            v.set((tg[0] - p.x) / T, vy, (tg[2] - p.z) / T); a.zipT = T + 0.1; a.padFly = true; a.padFlyT = this.t; a.padTo = tg; a.padEnd = this.t + T;
+          } else { v.y = pd[3]; v.x += Math.sin(a.yaw) * f; v.z += Math.cos(a.yaw) * f; }
           a.grounded = false; a.slideT = 0; this.padCd[a.id] = this.t + 0.6;
           this.fx('pad', w[0], w[1] + 0.2, w[2]); break;
         }
@@ -1811,7 +1823,7 @@ export class Sim {
   }
   damagePiece(e, dmg, by) {
     // a map's core floor (the middle that never crumbles) cannot be blown up either, so hills and spawns there stay solid
-    if (e.dead || !(dmg > 0) || e.core) return;
+    if (e.dead || !(dmg > 0) || e.core || e.hillSafe) return;
     if (by != null) { const a = this.actorById(by); if (a && this.has(a, 'demo')) dmg *= 2.5; }
     e.hp -= dmg;
     if (e.hp <= 0) return this.breakPiece(e);
@@ -1861,6 +1873,8 @@ export class Sim {
       e.ord = Math.hypot(e.x - c[0], e.z - c[1]);
       const reach = Math.max(e.he[0], e.he[2]) + 1;
       e.keep = !!e.core || keep.some(p => Math.hypot(p[0] - e.x, p[2] - e.z) < reach + (p[3] || 0) * 0.6);
+      // King of the Hill: the floor right under a hill can't be blown up either, or the hill hangs over a hole
+      e.hillSafe = this.modeId === 'koth' && m.hills.some(h => Math.abs(h[0] - e.x) < e.he[0] + h[3] * 0.8 && Math.abs(h[2] - e.z) < e.he[2] + h[3] * 0.8);
     }
     const list = tiles.filter(e => !e.keep);
     this.decay = list.length ? { list, total: list.length, next: m.decayStart ?? (ffa ? 20 : 32), started: false } : null;
