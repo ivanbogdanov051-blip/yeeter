@@ -73,6 +73,9 @@ function padPlan(sim, a, goal, fun) {
 // how close a bot wants to be before using its forged attack
 function forgeReach(f) {
   if (f.trick === 'decoy') return 3; // drop the decoy right next to them
+  if (f.shape === 'projectile') return f.homing ? Math.min(f.range, 18) : Math.min(f.range * 0.7, 13);
+  if (f.shape === 'orbit') return f.radius + 0.8; // switch it on right next to them
+  if (f.shape === 'trap') return 6;
   if (f.pattern === 'rain' || f.pattern === 'surround') return 13;
   if (f.pattern === 'line') return 1.8 + 3 * Math.max(2, f.radius * 0.8);
   return f.shape === 'ring' ? f.radius * 0.8 : f.shape === 'cone' ? f.radius * 0.8 : f.shape === 'dash' ? f.range * 0.7 : Math.min(f.range, 14); }

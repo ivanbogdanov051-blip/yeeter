@@ -7,6 +7,7 @@ import { MAPS, buildMap } from './maps.js';
 import { Builder } from './builder.js';
 import { G, F, B, OBJ, MODES, CHG_KIND, THROWABLE, clamp, lerpAngle, mulberry } from './config.js';
 import { botThink, BOT_LEVELS } from './bots.js';
+import { WEAPONS, steerVec } from './forge.js';
 
 const PART_MASK = G.STATIC | G.CTRL | G.PART | G.OBJ;
 const OBJ_MASK = G.STATIC | G.CTRL | G.PART | G.OBJ;
@@ -14,8 +15,11 @@ const _q0 = new THREE.Quaternion(), _q1 = new THREE.Quaternion();
 const ray = new CANNON.RaycastResult();
 const rf = new V3(), rt = new V3(), _w = new V3(), _n = new V3(), _bv = new V3();
 // forged-attack moves: how long the animation lasts and when the attack goes off. FANIM_RE: replayed on each combo hit
-const FANIM = { spin: { dur: 0.6, at: 0.08 }, flip: { dur: 0.6, at: 0.3 }, leap: { dur: 1.3, at: 0 }, punch: { dur: 0.35, at: 0 }, cast: { dur: 0.7, at: 0.22 }, dance: { dur: 0.9, at: 0.3 }, stomp: { dur: 0.45, at: 0.15 }, point: { dur: 0.5, at: 0 }, none: { dur: 0, at: 0 } };
-const FANIM_RE = { spin: 1, punch: 1, cast: 1, stomp: 1, point: 1 };
+const FANIM = { spin: { dur: 0.6, at: 0.08 }, flip: { dur: 0.6, at: 0.3 }, leap: { dur: 1.3, at: 0 }, punch: { dur: 0.35, at: 0 }, cast: { dur: 0.7, at: 0.22 }, dance: { dur: 0.9, at: 0.3 }, stomp: { dur: 0.45, at: 0.15 }, point: { dur: 0.5, at: 0 }, throw: { dur: 0.5, at: 0.22 }, swing: { dur: 0.45, at: 0.12 }, kick: { dur: 0.5, at: 0.14 }, roar: { dur: 0.8, at: 0.3 }, float: { dur: 1.0, at: 0.5 }, charge: { dur: 0.95, at: 0.65 }, none: { dur: 0, at: 0 } };
+const FANIM_RE = { spin: 1, punch: 1, cast: 1, stomp: 1, point: 1, throw: 1, swing: 1, kick: 1 };
+// a forged attack's elements as one string for the visuals ("lightning,fire")
+const fe = (f) => f.elems?.length ? [f.elem, ...f.elems].join(',') : f.elem;
+const ORBIT_W = 4.2; // how fast orbiting pieces go round (rad/s); the client uses the same
 const _fq = new THREE.Quaternion(), _fq2 = new THREE.Quaternion(), _fa = new THREE.Vector3(), _fv = new THREE.Vector3();
 const RUN = 9.2, JUMP = 9.6; // run speed (m/s) & jump velocity
 // chaos events: icon, name, subtitle, duration (s)
@@ -48,7 +52,7 @@ export class Sim {
     this.elim = []; this.finish = [];
     this.slowmo = 0; this.lastCount = 4;
     for (const o of this.map.objects) this.spawnObj(o[0], o[1], o[2], o[3], 0, 0, 0, { home: [o[1], o[2], o[3]] });
-    this.bountyId = -1; this.infStarted = false; this.forgeQ = []; this.zones = []; this.decoys = [];
+    this.bountyId = -1; this.infStarted = false; this.forgeQ = []; this.zones = []; this.decoys = []; this.projs = []; this.orbits = []; this.traps = []; this.fid = 0;
     this.hillIdx = 0; this.hillT = 0; this.bomb = null; this.bombT = 2; this.bombLeft = 0; this.bombOwner = -1;
     this.coinT = 0; this.raceEnd = Infinity; this.dropT = this.lobby ? 4 : 9; this.padCd = {};
     this.map.update?.(1 / 60, 0, this);
@@ -193,7 +197,7 @@ export class Sim {
     for (const a of this.actors) this.updateActor(a, dt, frozen);
     this.updateObjs(dt);
     if (this.phase === 'play') { this.envUpdate(dt); this.chaosUpdate(dt); this.decayUpdate(); }
-    if (this.forgeQ.length || this.zones.length || this.decoys.length) this.forgeUpdate(dt);
+    if (this.forgeQ.length || this.zones.length || this.decoys.length || this.projs.length || this.orbits.length || this.traps.length) this.forgeUpdate(dt);
     try { this.world.step(dt); } catch (e) { this.recover(e); }
     this.sanitize();
     this.processHits();
@@ -722,6 +726,7 @@ export class Sim {
     a.fanim = f.anim ? { k: f.anim, t0: this.t, dur: A.dur, alt: 0 } : null;
     if (f.anim === 'leap') { a.ctrl.velocity.y = Math.max(a.ctrl.velocity.y, 8.5); a.ctrl.velocity.x += Math.sin(yaw) * 3; a.ctrl.velocity.z += Math.cos(yaw) * 3; }
     else if (f.anim === 'flip') a.ctrl.velocity.y = Math.max(a.ctrl.velocity.y, 6.5);
+    else if (f.anim === 'float') a.ctrl.velocity.y = Math.max(a.ctrl.velocity.y, 4.5);
     this.fx('fcast', a.id, c.x, c.y - CTRL_FOOT, c.z, f.anim || '', f.color);
     const cast = { hits: new Map() }, go = () => this.forgeFire(a, f, cast);
     if (f.anim === 'leap') this.forgeQ.push({ t: this.t + 0.25, until: this.t + 1.2, land: a, fn: go }); // goes off when you land
@@ -744,9 +749,11 @@ export class Sim {
     if (f.trick === 'decoy') return this.forgeDecoy(a, f, o);
     this.forgePattern(a, f, cast, o);
     if (f.trick !== 'clone') return;
-    // two ghost clones beside you copy the attack a moment later
-    for (const s of [-1, 1]) {
-      const x = c.x + fz * 2.2 * s - fx * 0.5, z = c.z - fx * 2.2 * s - fz * 0.5, g = this.groundAt(x, c.y + 1, z, 4), feet = g ?? o.feet;
+    // ghost clones on an arc beside and behind you copy the attack a moment later
+    const nc = f.clones || 2;
+    for (let i = 0; i < nc; i++) {
+      const th = nc === 1 ? 1.6 : -1.6 + 3.2 * i / (nc - 1), rad = 2.3 + (nc > 4 ? (i % 2) * 1.3 : 0), lat = Math.sin(th) * rad, back = Math.max(0.4, Math.cos(th) * rad * 0.8);
+      const x = c.x + fz * lat - fx * back, z = c.z - fx * lat - fz * back, g = this.groundAt(x, c.y + 1, z, 4), feet = g ?? o.feet;
       const cl = { ...o, x, z, y: feet + CTRL_FOOT + 0.4, feet, self: false, off: [x - c.x, z - c.z] };
       if (step === 0) this.fx('fclone', a.id, x - c.x, z - c.z, (f.combo || 1) * 0.4 + 1.1, f.color);
       this.forgeQ.push({ t: this.t + 0.2, fn: () => this.forgePattern(a, f, cast, cl) });
@@ -762,7 +769,7 @@ export class Sim {
   // the pattern: the attack copied in several directions or spots
   forgePattern(a, f, cast, o) {
     const P = f.pattern, sh = f.shape, R = f.radius, small = Math.max(1.6, R * 0.6);
-    if (!P) return this.forgeShot(a, f, cast, o);
+    if (!P) return f.count > 1 && sh !== 'orbit' && sh !== 'trap' ? this.forgeMulti(a, f, cast, o) : this.forgeShot(a, f, cast, o);
     const later = (d, fn) => { if (d > 0) this.forgeQ.push({ t: this.t + d, fn }); else fn(); };
     // a small blast at a spot: strikes (and rain) fall from the sky, vortexes swirl, the rest burst
     const blast = (x, z, r, y0) => {
@@ -772,10 +779,10 @@ export class Sim {
       else this.forgeBlast(a, f, cast, x, y, z, r, 'ring');
     };
     if (P === 'fan' || P === 'cross' || P === 'star' || P === 'spiral') {
-      let n = P === 'fan' ? 3 : P === 'cross' ? 4 : 8; if (sh === 'vortex') n = Math.min(n, 4);
+      let n = P === 'fan' ? f.count || 3 : P === 'cross' ? 4 : P === 'spiral' ? f.count || 8 : 8; if (sh === 'vortex') n = Math.min(n, 4);
       const T = sh === 'strike' || sh === 'vortex' ? this.forgeTarget(a, f, o) : null;
       for (let i = 0; i < n; i++) {
-        const ang = P === 'fan' ? (i - 1) * 0.45 : i / n * Math.PI * 2, cs = Math.cos(ang), sn = Math.sin(ang);
+        const ang = P === 'fan' ? (i - (n - 1) / 2) * (n > 3 ? 1.35 / (n - 1) : 0.45) : i / n * Math.PI * 2, cs = Math.cos(ang), sn = Math.sin(ang);
         const rx = o.fx * cs + o.fz * sn, rz = -o.fx * sn + o.fz * cs;
         later(P === 'spiral' ? i * 0.08 : 0, () => {
           if (sh === 'ring') blast(o.x + rx * R * 0.9, o.z + rz * R * 0.9, R * 0.6);
@@ -785,13 +792,46 @@ export class Sim {
       }
     } else if (P === 'rain') {
       const T = this.forgeTarget(a, f, o);
-      for (let i = 0; i < 5; i++) { const an = this.rng() * 6.28, d = i ? R * (0.6 + this.rng()) : 0; later(i * 0.15, () => blast(T[0] + Math.cos(an) * d, T[2] + Math.sin(an) * d, small, T[1])); }
+      for (let i = 0, nr = f.count || 5; i < nr; i++) { const an = this.rng() * 6.28, d = i ? R * (0.6 + this.rng()) : 0; later(i * 0.15, () => blast(T[0] + Math.cos(an) * d, T[2] + Math.sin(an) * d, small, T[1])); }
     } else if (P === 'line') {
       const st = Math.max(2, R * 0.8);
-      for (let i = 0; i < 4; i++) { const d = 1.8 + i * st; later(i * 0.12, () => blast(o.x + o.fx * d, o.z + o.fz * d, small)); }
+      for (let i = 0, nl = f.count || 4; i < nl; i++) { const d = 1.8 + i * st; later(i * 0.12, () => blast(o.x + o.fx * d, o.z + o.fz * d, small)); }
     } else if (P === 'surround') {
       const T = this.forgeTarget(a, f, o);
-      for (let i = 0; i < 6; i++) { const an = i / 6 * 6.28; later(i * 0.06, () => blast(T[0] + Math.cos(an) * R * 0.5, T[2] + Math.sin(an) * R * 0.5, Math.max(1.6, R * 0.6), T[1])); }
+      for (let i = 0, ns = f.count || 6; i < ns; i++) { const an = i / ns * 6.28; later(i * 0.06, () => blast(T[0] + Math.cos(an) * R * 0.5, T[2] + Math.sin(an) * R * 0.5, Math.max(1.6, R * 0.6), T[1])); }
+    }
+  }
+  // an amount with no pattern ("5 lightning", "3 fireballs"): copies of the attack, spread out the way that suits its shape
+  forgeMulti(a, f, cast, o) {
+    const n = f.count, sh = f.shape, R = f.radius, later = (d, fn) => { if (d > 0) this.forgeQ.push({ t: this.t + d, fn }); else fn(); };
+    if (sh === 'strike' || sh === 'vortex') {
+      // around the aim point: the first one right on it
+      const T = this.forgeTarget(a, f, o), m = sh === 'vortex' ? Math.min(n, 4) : n, a0 = this.rng() * 6.28;
+      for (let i = 0; i < m; i++) {
+        const an = a0 + i / Math.max(1, m - 1) * 6.28, d = i ? R * (0.75 + this.rng() * 0.5) : 0, x = T[0] + Math.cos(an) * d, z = T[2] + Math.sin(an) * d;
+        const g = this.groundAt(x, T[1] + 2.5, z, 9), y = g ?? T[1];
+        later(i * 0.13, () => {
+          if (sh === 'strike') this.forgeStrike(a, f, cast, x, y, z, R * 0.8);
+          else { this.zones.push({ a, f, cast, x, y, z, r: R * 0.65, end: this.t + 2.2 }); this.fx('forgezone', x, y, z, R * 0.65, 2.2, f.color, a.id); }
+        });
+      }
+    } else if (sh === 'beam' || sh === 'projectile') {
+      // a fan of beams, or a volley of shots that spread out (homing ones curve back in)
+      const step = sh === 'beam' ? 0.2 : 0.24;
+      for (let i = 0; i < n; i++) {
+        const ang = (i - (n - 1) / 2) * step, cs = Math.cos(ang), sn = Math.sin(ang);
+        const o2 = { ...o, fx: o.fx * cs + o.fz * sn, fz: -o.fx * sn + o.fz * cs, dx: o.dx * cs + o.dz * sn, dz: -o.dx * sn + o.dz * cs, spread: ang };
+        later(sh === 'projectile' ? i * 0.07 : 0, () => this.forgeShot(a, f, cast, o2));
+      }
+    } else {
+      // a burst, cone or dash: again and again from wherever you are now
+      for (let i = 0; i < n; i++) later(i * (sh === 'dash' ? 0.45 : 0.3), () => {
+        if (!o.self) return this.forgeShot(a, f, cast, o);
+        if (a.state !== 'stand') return;
+        const c = a.ctrl.position, yaw = a.bot ? a.yaw : a.input.yaw, [dx, dy, dz] = this.aimDir(a);
+        if (i && FANIM_RE[f.anim]) a.fanim = { k: f.anim, t0: this.t, dur: FANIM[f.anim].dur, alt: i & 1 };
+        this.forgeShot(a, f, cast, { ...o, x: c.x, y: c.y + 0.4, z: c.z, feet: c.y - CTRL_FOOT, fx: Math.sin(yaw), fz: Math.cos(yaw), dx, dy, dz });
+      });
     }
   }
   // one shot of the attack's own shape from o (you or a clone)
@@ -806,7 +846,8 @@ export class Sim {
       }
       this.forgeObjs(a, f, ox, oy, oz, R, fx, fz, 0.55);
       this.blastBreak(ox + fx * R * 0.5, oy, oz + fz * R * 0.5, R * 0.5, dmg, a.id, 0.4);
-      this.fx('forge', 'cone', a.id, ox, oy, oz, ox + fx * R, oy, oz + fz * R, R, f.color, f.elem);
+      this.fx('forge', 'cone', a.id, ox, oy, oz, ox + fx * R, oy, oz + fz * R, R, f.color, fe(f));
+      if (f.boom) this.forgeBlast(a, f, cast, ox + fx * R * 0.6, o.feet, oz + fz * R * 0.6, 2.6, 'boom');
     } else if (f.shape === 'beam' || (f.shape === 'dash' && !o.self)) {
       // a piercing line until it meets a wall (a clone's or a sideways dash is a ghostly rush along the line)
       const ghost = f.shape === 'dash', w = ghost ? R + 0.4 : R, dx = ghost ? fx : o.dx, dy = ghost ? 0 : o.dy, dz = ghost ? fz : o.dz;
@@ -820,25 +861,30 @@ export class Sim {
       }
       const ex = ox + dx * L, ey = oy + dy * L, ez = oz + dz * L;
       this.blastBreak(ex, ey, ez, 1.6, dmg, a.id, 0.4);
-      this.fx('forge', ghost ? 'dash' : 'beam', a.id, ox, oy, oz, ex, ey, ez, R, f.color, f.elem);
+      this.fx('forge', ghost ? 'dash' : 'beam', a.id, ox, oy, oz, ex, ey, ez, R, f.color, fe(f));
+      if (f.boom) { const g = this.groundAt(ex, ey + 0.5, ez, 4); this.forgeBlast(a, f, cast, ex, g ?? ey - 1, ez, 3, 'boom'); }
     } else if (f.shape === 'strike') { const [x, y, z] = this.forgeTarget(a, f, o); this.forgeStrike(a, f, cast, x, y, z, R); }
     else if (f.shape === 'dash') {
       a.dashT = f.range / 24; a.fdash = { f, cast, hit: new Set() }; a.slideT = 0;
       a.ctrl.velocity.set(fx * 24, Math.max(a.ctrl.velocity.y, 3), fz * 24);
-      this.fx('forge', 'dash', a.id, ox, oy, oz, ox + fx * f.range, oy, oz + fz * f.range, R, f.color, f.elem);
+      if (f.boom) this.forgeQ.push({ t: this.t + a.dashT + 0.05, fn: () => { if (a.state === 'stand') { const p = a.ctrl.position; this.forgeBlast(a, f, cast, p.x, p.y - CTRL_FOOT, p.z, 3, 'boom'); } } });
+      this.fx('forge', 'dash', a.id, ox, oy, oz, ox + fx * f.range, oy, oz + fz * f.range, R, f.color, fe(f));
     } else if (f.shape === 'vortex') {
       const [x, y, z] = this.forgeTarget(a, f, o);
       this.zones.push({ a, f, cast, x, y, z, r: R, end: this.t + 2.5 });
       this.fx('forgezone', x, y, z, R, 2.5, f.color, a.id);
-    }
+    } else if (f.shape === 'projectile') this.forgeLaunch(a, f, cast, o);
+    else if (f.shape === 'orbit') this.forgeOrbit(a, f, cast, o);
+    else if (f.shape === 'trap') this.forgeTraps(a, f, cast, o);
   }
   // a round blast on the ground at x,y,z (kind 'ring' bursts, 'strike' comes down from the sky)
-  forgeBlast(a, f, cast, x, y, z, r, kind) {
-    const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw), sk = kind === 'strike';
-    for (const t of this.actors) { if (t === a || (t.state !== 'stand' && t.state !== 'rag') || t.heldBy) continue; const p = this.chestPos(t); if (Math.hypot(p.x - x, p.z - z) < r && p.y > y - 1.5 && p.y < y + 4) this.forgeHit(a, t, f, x, z, fx, fz, cast); }
+  forgeBlast(a, f, cast, x, y, z, r, kind, skip = null) {
+    const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw), sk = kind === 'strike', bm = !!f.boom || kind === 'boom';
+    for (const t of this.actors) { if (t === a || t === skip || (t.state !== 'stand' && t.state !== 'rag') || t.heldBy) continue; const p = this.chestPos(t); if (Math.hypot(p.x - x, p.z - z) < r && p.y > y - 1.5 && p.y < y + 4) this.forgeHit(a, t, f, x, z, fx, fz, cast); }
     this.forgeObjs(a, f, x, y + 0.5, z, r, fx, fz, null);
-    this.blastBreak(x, y + 0.4, z, r, f.power * (f.elem === 'earth' ? (sk ? 3.5 : 3) : (sk ? 2.2 : 1.8)), a.id, sk ? 0.5 : 0.4);
-    this.fx('forge', kind, a.id, x, y + (sk ? 0 : 0.15), z, x, y + (sk ? 8 : 0.5), z, r, f.color, f.elem);
+    this.blastBreak(x, y + 0.4, z, r, f.power * (f.elem === 'earth' ? (sk ? 3.5 : 3) : (sk ? 2.2 : 1.8)) * (bm ? 1.6 : kind === 'pop' ? 0.6 : 1), a.id, sk ? 0.5 : 0.4);
+    this.fx('forge', kind, a.id, x, y + (sk ? 0 : 0.15), z, x, y + (sk ? 8 : 0.5), z, r, f.color, fe(f));
+    if (bm && kind !== 'pop') this.fx('boom', x, y + 0.4, z, Math.min(1.3, 0.5 + r * 0.18), 0);
   }
   // a strike: a warning ring, then it lands
   forgeStrike(a, f, cast, x, y, z, r) {
@@ -885,7 +931,139 @@ export class Sim {
         else for (const q of o.parts) { q.velocity.x += (nx * 14 - nz * 6) * k * dt; q.velocity.z += (nz * 14 + nx * 6) * k * dt; q.velocity.y += 8 * k * dt; }
         if (o.prot <= 0) o.lastHit = { by: a.id, t: this.t };
       }
-      if (done) { this.zones.splice(i, 1); this.forgeObjs(a, f, x, y + 0.5, z, R, 0, 1, null); this.blastBreak(x, y + 0.5, z, R, f.power * 1.5, a.id, 0.4); this.fx('forge', 'ring', a.id, x, y + 0.15, z, x, y, z, R, f.color, f.elem); }
+      if (done) { this.zones.splice(i, 1); this.forgeObjs(a, f, x, y + 0.5, z, R, 0, 1, null); this.blastBreak(x, y + 0.5, z, R, f.power * 1.5, a.id, 0.4); this.fx('forge', 'ring', a.id, x, y + 0.15, z, x, y, z, R, f.color, fe(f)); }
+    }
+    if (this.projs.length) this.projUpdate(dt);
+    if (this.orbits.length) this.orbitUpdate();
+    if (this.traps.length) this.trapUpdate();
+  }
+  // ---- forged projectiles, orbiting pieces and mines
+  forgeOk(a, o) { return o !== a && (o.state === 'stand' || o.state === 'rag') && !o.heldBy && !o.out && !(o.hideT > 0); }
+  // who a homing shot goes after: whoever is close and most in front of you (bots: their target)
+  forgeSeek(a, x, z, dx, dz) {
+    if (a.bot && a.ai?.target && this.forgeOk(a, a.ai.target)) return a.ai.target;
+    let best = null, bs = 1e9;
+    for (const o of this.actors) {
+      if (!this.forgeOk(a, o)) continue;
+      const p = this.chestPos(o), ex = p.x - x, ez = p.z - z, d = Math.hypot(ex, ez); if (d > 28 || d < 0.4) continue;
+      const dot = (ex * dx + ez * dz) / d; if (dot < -0.1) continue;
+      const sc = d * (1.7 - dot); if (sc < bs) { bs = sc; best = o; }
+    }
+    return best;
+  }
+  // a projectile: an orb of the element, or the weapon itself (spinning). Homing ones turn toward their target,
+  // a boomerang turns back toward you halfway and flies through people both ways
+  forgeLaunch(a, f, cast, o) {
+    if (this.projs.length >= 40) return;
+    const W = f.thrown ? f.weapon : '', sp = 17 * (W && WEAPONS[W] ? WEAPONS[W].m[3] : 1) * (f.homing ? 0.9 : 1);
+    const x = o.x + o.fx * 0.55, y = o.y + 0.2, z = o.z + o.fz * 0.55;
+    let dx = o.dx, dy = o.dy, dz = o.dz;
+    // bots throw straight at their target (a person aims with the camera)
+    if (a.bot && a.ai?.target && this.forgeOk(a, a.ai.target) && !o.spread) { const q = this.chestPos(a.ai.target); dx = q.x - x; dy = q.y - y; dz = q.z - z; }
+    if (f.ret) dy = 0; // a boomerang flies level, so it doesn't dig into the floor before it turns
+    const l = Math.hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l;
+    const tgt = f.homing ? this.forgeSeek(a, x, z, o.fx, o.fz) : null;
+    const life = f.ret ? 2 * f.range / sp + 1.6 : f.range / sp + (f.homing ? 1.1 : 0.15);
+    const pr = { id: (++this.fid) & 0xffff, a, f, cast, x, y, z, vx: dx * sp, vy: dy * sp, vz: dz * sp, sp, tgt, t: 0, life, back: false, hitSet: null };
+    this.projs.push(pr);
+    this.fx('fproj', pr.id, a.id, x, y, z, pr.vx, pr.vy, pr.vz, tgt ? tgt.id : -1, f.homing ? 3.2 : 0, life, W || '', f.color, fe(f), f.ret ? 1 : 0, f.boom ? 1 : 0);
+  }
+  projUpdate(dt) {
+    for (let i = this.projs.length - 1; i >= 0; i--) {
+      const pr = this.projs[i], { a, f } = pr; pr.t += dt;
+      if (f.ret && !pr.back && pr.t > (pr.life - 1.6) / 2) pr.back = true; // out to its range, then back
+      const tg = pr.back ? (a.state === 'stand' || a.state === 'rag' ? a : null) : f.homing && pr.tgt && this.forgeOk(a, pr.tgt) ? pr.tgt : null;
+      if (tg) {
+        const q = this.chestPos(tg), ex = q.x - pr.x, ey = q.y - pr.y, ez = q.z - pr.z, d = Math.hypot(ex, ey, ez) || 1;
+        if (pr.back && d < 1.3) { this.projs.splice(i, 1); this.fx('fprojend', pr.id, pr.x, pr.y, pr.z, 2); continue; } // caught it
+        [pr.vx, pr.vy, pr.vz] = steerVec(pr.vx, pr.vy, pr.vz, ex, ey, ez, (pr.back ? 5 : 3.2) * dt * (pr.t < 0.12 ? 0.3 : 1));
+      }
+      const nx = pr.x + pr.vx * dt, ny = pr.y + pr.vy * dt, nz = pr.z + pr.vz * dt;
+      // into a wall or the floor
+      rf.set(pr.x, pr.y, pr.z); rt.set(nx, ny, nz); ray.reset();
+      this.world.raycastClosest(rf, rt, { collisionFilterMask: G.STATIC, skipBackfaces: true }, ray);
+      if (ray.hasHit) {
+        const h = ray.hitPointWorld, sp = pr.sp; this.projs.splice(i, 1);
+        this.forgeImpact(pr, h.x - pr.vx / sp * 0.25, h.y + 0.1, h.z - pr.vz / sp * 0.25, null); continue;
+      }
+      pr.x = nx; pr.y = ny; pr.z = nz;
+      let hit = null;
+      for (const o of this.actors) {
+        if (o === a || !(o.state === 'stand' || o.state === 'rag') || o.heldBy || pr.hitSet?.has(o)) continue;
+        const q = this.chestPos(o); if (Math.hypot(q.x - nx, q.z - nz) < 0.85 && Math.abs(q.y - ny) < 1.1) { hit = o; break; }
+      }
+      if (hit) {
+        if (f.ret) { (pr.hitSet ||= new Set()).add(hit); this.forgeImpact(pr, nx, ny, nz, hit, true); continue; } // a boomerang keeps going
+        this.projs.splice(i, 1); this.forgeImpact(pr, nx, ny, nz, hit); continue;
+      }
+      if (pr.t > pr.life || ny < -60) { this.projs.splice(i, 1); this.forgeImpact(pr, nx, ny, nz, null, false, true); }
+    }
+  }
+  // where a projectile lands: the direct hit, then a splash (a big one if it's explosive), and lightning from the sky
+  forgeImpact(pr, x, y, z, hit, through = false, fizzle = false) {
+    const { a, f, cast } = pr, dx = pr.vx / pr.sp, dz = pr.vz / pr.sp;
+    if (hit) this.forgeHit(a, hit, f, x - dx, z - dz, dx, dz, cast);
+    if (through) return;
+    this.fx('fprojend', pr.id, x, y, z, hit ? 1 : 0);
+    if (fizzle && !f.boom) return;
+    const g = this.groundAt(x, y + 0.5, z, 3.5), gy = g ?? y - 1.1;
+    this.forgeBlast(a, f, cast, x, gy, z, f.boom ? Math.max(3, f.radius * 2.2) : f.radius, f.boom ? 'boom' : 'pop', hit);
+    if (f.elem === 'lightning' || f.elems?.includes('lightning')) this.fx('fbolt', x, gy, z, '#fff3a0');
+  }
+  // pieces (weapons or orbs) circling you: anyone they brush gets hit, at most every half second
+  forgeOrbit(a, f, cast, o) {
+    if (this.orbits.filter(x => x.a === a).length >= 3) return;
+    const n = f.count || 3, dur = o.self ? 3.5 : 2, ang = this.rng() * 6.28, off = o.off || null;
+    this.orbits.push({ a, f, cast, n, r: f.radius, t0: this.t, end: this.t + dur, ang, off, hitT: new Map() });
+    this.fx('forbit', a.id, n, f.radius, dur, ang, f.weapon || '', f.color, fe(f), off ? off[0] : 0, off ? off[1] : 0);
+  }
+  orbitUpdate() {
+    for (let i = this.orbits.length - 1; i >= 0; i--) {
+      const ob = this.orbits[i], { a, f, n } = ob, c = a.ctrl.position;
+      const cx = c.x + (ob.off ? ob.off[0] : 0), cz = c.z + (ob.off ? ob.off[1] : 0), cy = c.y + 0.3, th = ob.ang + (this.t - ob.t0) * ORBIT_W;
+      if (a.state !== 'stand' || this.t >= ob.end) {
+        this.orbits.splice(i, 1);
+        if (a.state !== 'stand') this.fx('forbitend', a.id);
+        // explosive ones go off where each piece is
+        else if (f.boom) for (let k = 0; k < Math.min(n, 4); k++) { const pa = th + k * 6.2832 / Math.min(n, 4), x = cx + Math.cos(pa) * ob.r, z = cz + Math.sin(pa) * ob.r, g = this.groundAt(x, cy + 1, z, 5); this.forgeBlast(a, f, ob.cast, x, g ?? cy - 1, z, 2, 'boom'); }
+        continue;
+      }
+      for (const o of this.actors) {
+        if (o === a || !(o.state === 'stand' || o.state === 'rag') || o.heldBy || (ob.hitT.get(o) || 0) > this.t) continue;
+        const q = this.chestPos(o); if (Math.abs(q.y - cy) > 1.4) continue;
+        const ex = q.x - cx, ez = q.z - cz, d = Math.hypot(ex, ez); if (d > ob.r + 1 || d < ob.r - 1) continue;
+        const an = Math.atan2(ez, ex);
+        for (let k = 0; k < n; k++) {
+          const pa = th + k * 6.2832 / n, diff = Math.abs((((an - pa) % 6.2832) + 9.4248) % 6.2832 - 3.1416);
+          if (diff * ob.r < 0.95) { ob.hitT.set(o, this.t + 0.5); this.forgeHit(a, o, f, cx, cz, -Math.sin(pa), Math.cos(pa), ob.cast); break; }
+        }
+      }
+    }
+  }
+  // mines: dropped where you aim (several in a row across), armed after a moment, they go off when someone steps close
+  forgeTraps(a, f, cast, o) {
+    const n = f.count || 1, T = this.forgeTarget(a, f, o);
+    for (let k = 0; k < n; k++) {
+      const sd = (k - (n - 1) / 2) * 2.4, x = T[0] + o.fz * sd, z = T[2] - o.fx * sd, g = this.groundAt(x, T[1] + 2.5, z, 8); if (g == null) continue;
+      const mine = this.traps.filter(m => m.a === a); if (mine.length >= 8) this.trapEnd(mine[0], false);
+      if (this.traps.length >= 32) this.trapEnd(this.traps[0], false);
+      const m = { id: (++this.fid) & 0xffff, a, f, cast, x, y: g, z, r: f.radius, arm: this.t + 0.7 + k * 0.08, end: this.t + 10 };
+      this.traps.push(m); this.fx('ftrap', m.id, a.id, x, g, z, m.r, f.color, fe(f), f.weapon || '');
+    }
+  }
+  trapEnd(m, boom) {
+    const i = this.traps.indexOf(m); if (i < 0) return; this.traps.splice(i, 1);
+    this.fx('ftrapend', m.id, boom ? 1 : 0);
+    if (boom) this.forgeBlast(m.a, m.f, m.cast, m.x, m.y, m.z, m.r * (m.f.boom ? 1.3 : 1), 'ring');
+  }
+  trapUpdate() {
+    for (const m of [...this.traps]) {
+      if (this.t >= m.end) { this.trapEnd(m, false); continue; }
+      if (this.t < m.arm) continue;
+      for (const o of this.actors) {
+        if (o === m.a || !(o.state === 'stand' || o.state === 'rag')) continue;
+        const q = this.chestPos(o); if (Math.hypot(q.x - m.x, q.z - m.z) < Math.max(1.3, m.r * 0.55) && q.y > m.y - 1 && q.y < m.y + 3) { this.trapEnd(m, true); break; }
+      }
     }
   }
   // one custom hit on one person: direction from the effect, extras from the element
@@ -903,13 +1081,16 @@ export class Sim {
     else if (f.eff === 'spin') { vx = (-hz * 0.8 + hx * 0.35) * P; vy = 7.5; vz = (hx * 0.8 + hz * 0.35) * P; }
     else { vx = hx * P; vy = 5 + P * 0.22; vz = hz * P; }
     this.knock(o, vx, vy, vz, a.id, f.stun, true);
+    const els = f.elems || [], hasEl = (e) => f.elem === e || els.includes(e);
     if (o.state === 'rag' && !(o.shieldT > 0)) {
-      if (f.elem === 'fire') o.fire = 2.5;
-      if (f.elem === 'ice') o.frozen = Math.max(o.frozen, 1.1);
+      if (hasEl('fire')) o.fire = 2.5;
+      if (hasEl('ice')) o.frozen = Math.max(o.frozen, f.elem === 'ice' ? 1.1 : 0.8);
       if (f.eff === 'spin') for (const q of o.parts) q.angularVelocity.set(0, 14, 0);
-      if (f.elem === 'silly' && this.objs.length < 56 && this.rng() < 0.6) { const b = this.spawnObj(this.rng() < 0.5 ? 'banana' : 'duck', p.x, p.y + 1.5, p.z, 0, 3, 0, { life: 12 }); b.thrower = a.id; b.thrownT = this.t; }
+      if (hasEl('silly') && this.objs.length < 56 && this.rng() < 0.6) { const b = this.spawnObj(this.rng() < 0.5 ? 'banana' : 'duck', p.x, p.y + 1.5, p.z, 0, 3, 0, { life: 12 }); b.thrower = a.id; b.thrownT = this.t; }
     }
-    this.fx('forgehit', p.x, p.y, p.z, f.color, f.elem);
+    this.fx('forgehit', p.x, p.y, p.z, f.color, fe(f));
+    // lightning that comes along with a weapon, an orbit, a mine or as an extra: a bolt from the sky on whoever got hit
+    if (hasEl('lightning') && f.shape !== 'projectile' && (els.includes('lightning') || f.weapon || f.shape === 'orbit' || f.shape === 'trap')) { const g = this.groundAt(p.x, p.y, p.z, 4); this.fx('fbolt', p.x, g ?? p.y - 1, p.z, '#fff3a0'); }
   }
   forgeObjs(a, f, x, y, z, r, fx, fz, cone) {
     for (const ob of this.objs) {
@@ -1605,6 +1786,27 @@ export class Sim {
         if (u < 0.35) { T.lLx = -1.5; T.lLk = 1.5; T.aLz = T.aRz = 1.0; T.lean = -0.1; }
         else { T.crouch = 0.3; T.lLx = T.lRx = -0.3; T.lLk = T.lRk = 0.6; T.aLz = T.aRz = 1.3; T.lean = 0.25; }
       } else if (fa.k === 'point') { T.aRx = -1.57; T.aRe = 0; T.aRz = 0.04; T.aLx = 0.2; T.aLz = 0.5; T.aLe = 1.8; T.twist = -0.25; }
+      else if (fa.k === 'throw') {
+        // wind up over the shoulder, then whip it forward
+        if (u < 0.45) { const k = u / 0.45; T.aRx = -2.9 * k; T.aRz = 0.25; T.aRe = 1.2 * k; T.aLx = -1.0 * k; T.lean = -0.25 * k; T.twist = 0.45 * k; T.lLx = -0.45; T.lRx = 0.35; }
+        else { const k = Math.min(1, (u - 0.45) / 0.25); T.aRx = -2.9 + 2.0 * k; T.aRe = 0.1; T.aRz = 0.1; T.aLx = 0.3; T.lean = 0.35 * k; T.twist = -0.4 * k; T.lLx = -0.5; T.lRx = 0.45; }
+      } else if (fa.k === 'swing') {
+        // arm out to the side, then a sweep across the front (alternating arms in a combo)
+        const F = sd > 0 ? 'R' : 'L';
+        if (u < 0.28) { T['a' + F + 'z'] = 1.4; T['a' + F + 'x'] = -1.2; T['a' + F + 'e'] = 0.3; T.twist = 0.55 * sd; T.crouch = 0.1; }
+        else { const k = Math.min(1, (u - 0.28) / 0.2); T['a' + F + 'x'] = -1.5; T['a' + F + 'z'] = 1.4 - 1.5 * k; T['a' + F + 'e'] = 0.05; T.twist = (0.55 - 1.2 * k) * sd; T.lean = 0.3 * k; T.lLx = -0.5; T.lRx = 0.4; }
+      } else if (fa.k === 'kick') {
+        const p = Math.sin(Math.min(1, u * 1.6) * Math.PI), L = sd > 0 ? 'R' : 'L', O = sd > 0 ? 'L' : 'R';
+        T.lean = -0.55 * p; T['l' + L + 'x'] = -1.6 * p; T['l' + L + 'k'] = 0.15; T['l' + O + 'k'] = 0.3 * p; T.aLz = T.aRz = 0.9 * p + 0.12; T.aLx = T.aRx = 0.3;
+      } else if (fa.k === 'roar') {
+        const p = Math.sin(Math.min(1, u * 1.4) * Math.PI); T.aLz = T.aRz = 1.2 * p + 0.15; T.aLx = T.aRx = -1.2 * p; T.aLe = T.aRe = 0.9 * p; T.lean = -0.35 * p; T.head = -0.5 * p; T.crouch = 0.15 * p; T.twist = Math.sin(e * 60) * 0.03 * p;
+      } else if (fa.k === 'float') {
+        T.bob = 0.3 * Math.sin(Math.min(1, u) * Math.PI); T.lLx = T.lRx = 0.25; T.lLk = T.lRk = 0.5; T.aLz = T.aRz = 0.9; T.aLx = T.aRx = -0.4 + Math.sin(e * 6) * 0.15; T.aLe = T.aRe = 0.4; T.head = -0.15;
+      } else if (fa.k === 'charge') {
+        // crouch and gather it in (shaking), then both hands thrust forward
+        if (u < 0.68) { const k = u / 0.68; T.crouch = 0.3 * k; T.aLx = T.aRx = 0.7 * k; T.aLe = T.aRe = 1.4 * k; T.aLz = T.aRz = 0.3; T.lean = 0.15; T.twist = Math.sin(e * 55) * 0.07 * k; T.lLx = -0.35; T.lRx = 0.35; }
+        else { T.aLx = T.aRx = -1.55; T.aLe = T.aRe = 0; T.aLz = T.aRz = 0.08; T.lean = 0.35; T.lLx = -0.45; T.lRx = 0.45; }
+      }
     }
     if (this.phase === 'end' && this.winner === a.id) { T.aLx = -3.0 + Math.sin(t * 10) * 0.3; T.aRx = -3.0 + Math.cos(t * 10) * 0.3; T.aLz = T.aRz = 0.4; T.head = -0.3; }
   }

@@ -37,17 +37,21 @@ The host picks one (or Random): **Free For All**, **King of the Hill**, **Race**
 - **🧟 Infection:** one or two players start as zombies. A zombie that holds a human for 1.3 s turns them, so mash Space to break free, or have a friend knock the zombie off you. Falling off also turns you. Humans who survive the 2 minutes win.
 
 ## Attack Forge ($3000)
-Buy it in the shop and describe your own attack, for example "a giant fire tornado that sucks people in", "laser beam of lightning" or "meteor strike from the sky". The shop shows exactly what you'll get before you pay. Use it with **U**, or the ⭐ button on phones. Re-forging costs $300.
+Buy it in the shop and describe your own attack, for example "a giant fire tornado that sucks people in", "5 lightning", "3 clones ice punch" or "take a sword and throw it, it homes in and explodes with lightning". The shop shows exactly what you'll get before you pay. Use it with **U**, or the ⭐ button on phones. Re-forging costs $300.
 
 The game builds the attack itself. There's no AI service and no internet needed, and it costs nothing to run. It reads keywords from your description to pick:
-- **a shape:** a burst around you, a cone, a long beam, a strike where you aim, a dash, or a lingering vortex.
-- **an element:** fire, ice, lightning, wind, gravity, water, earth, poison, light or silly.
+- **a shape:** a burst around you, a cone, a long beam, a strike where you aim, a dash, a lingering vortex, a **projectile** (an orb, or a thrown weapon), pieces that **orbit** around you, or **mines** that wait for someone to step on them.
+- **elements:** fire, ice, lightning, wind, gravity, water, earth, poison, light, nature, sound, steel or silly. Name more than one ("fire and ice sword") and up to two extra elements come along, each adding its effect.
 - **an effect:** blast away, pull in, launch up or spin.
 
 You can add extras by typing them or tapping the chips under the text box:
-- **a trick:** two ghost **clones** copy the attack; a **decoy** makes you invisible and leaves a fake you that blows up when someone comes close; or a **combo** fires it 2–3 times in a row.
+- **a weapon:** sword, dagger, axe, hammer, spear, trident, scythe, shuriken, boomerang, frying pan, bat, anchor or guitar. You swing it, or say "throw it" and it flies, spinning. A boomerang flies through people and comes back to your hand.
+- **homing:** it steers toward the nearest person in front of you ("homing", "it will home", "seeking").
+- **explosive:** it blows up where it lands and smashes more of the map.
+- **amounts:** a number sets how many. "5 lightning" is 5 strikes, "3 clones" is 3 clones, "punch 4 times" is a 4-hit combo, and "x3" copies the attack 3 times. The most is 8 copies, 6 clones or a 5-hit combo.
+- **a trick:** ghost **clones** copy the attack (2, or as many as you say); a **decoy** makes you invisible and leaves a fake you that blows up when someone comes close; or a **combo** fires it 2–3 times in a row.
 - **a pattern:** rain (5 spots), fan, cross, star (8 directions), spiral, a line of blasts, or surround the target.
-- **a move:** the animation you do when you use it: spin, backflip, leap and slam, punch, spellcast, dance, stomp or point. A leap goes off when you land, and getting knocked over mid-move cancels the attack.
+- **a move:** the animation you do when you use it: spin, backflip, leap and slam, punch, kick, swing, throw, spellcast, roar, float, charge up, dance, stomp or point. A leap goes off when you land, and getting knocked over mid-move cancels the attack.
 
 Extras cost power or cooldown, and one use can hit the same person at most 3 times (each hit weaker), so a fancier attack is different, not stronger.
 

@@ -4,6 +4,9 @@ import { CharacterView, NP } from './character.js';
 import { MAPS, buildMap } from './maps.js';
 import { Builder, makeTex } from './builder.js';
 import { FX } from './fx.js';
+import { makeWeapon, freeWeapon, WEAPON_FLIGHT } from './weapons.js';
+import { steerVec } from './forge.js';
+const TRAP_GEO = new THREE.CylinderGeometry(0.42, 0.5, 0.12, 14), TRAP_CAP = new THREE.SphereGeometry(0.12, 10, 8);
 import { F, OBJ_BY_ID, OBJ, MOVES, mulberry } from './config.js';
 
 const tq = new THREE.Quaternion(), tq2 = new THREE.Quaternion(), tv = new THREE.Vector3(), tv2 = new THREE.Vector3();
@@ -99,7 +102,7 @@ export class Client {
     this.lastSend = 0; this.lastInput = '';
     this.markers = [];
     this.crumbling = new Map(); this.falling = [];
-    this.zones = []; this.ghosts = [];
+    this.zones = []; this.ghosts = []; this.fprojs = new Map(); this.forbits = []; this.ftraps = new Map(); this.fprops = new Map();
     this.t = 0;
     app.input.onSpectate = () => { if (this.spectating) this.nextSpectate(); };
   }
@@ -168,7 +171,61 @@ export class Client {
     this.fx.dispose();
     document.getElementById('texts').innerHTML = '';
   }
-  clearGhosts() { for (const g of this.ghosts || []) g.v.dispose(this.scene); this.ghosts = []; }
+  clearGhosts() {
+    for (const g of this.ghosts || []) g.v.dispose(this.scene); this.ghosts = [];
+    // forged projectiles, orbiting pieces, mines and weapons in hand
+    for (const [, q] of this.fprojs || []) freeWeapon(q.g);
+    for (const o of this.forbits || []) for (const g of o.gs) freeWeapon(g);
+    for (const [, m] of this.ftraps || []) freeWeapon(m.g);
+    for (const [, h] of this.fprops || []) freeWeapon(h.g);
+    this.fprojs = new Map(); this.forbits = []; this.ftraps = new Map(); this.fprops = new Map();
+  }
+  // the forged weapon in your hand while you use it (in the lower right arm, sticking out of the fist)
+  holdWeapon(who, kind, col, dur) {
+    const v = this.views.get(who); if (!v || !kind) return;
+    let h = this.fprops.get(who);
+    if (h && (h.kind !== kind || h.v !== v)) { freeWeapon(h.g); h = null; }
+    if (!h) { const g = makeWeapon(kind, col); g.scale.setScalar(0.85); g.position.set(0, -0.17, 0.02); g.rotation.set(Math.PI * 0.72, 0, 0); v.meshes[6].add(g); h = { g, kind, v, until: 0 }; this.fprops.set(who, h); }
+    h.g.visible = true; h.until = Math.max(h.until, this.t + dur);
+  }
+  // projectiles fly and steer the same way the host does (toward the target's chest), orbits circle their owner
+  animForge(dt) {
+    const fx = this.fx, chest = (id) => { const st = this.cur?.get(id); return st ? [st.P[3], st.P[4], st.P[5]] : null; };
+    for (const [id, q] of this.fprojs) {
+      q.t += dt;
+      if (q.t > q.life + 1.5) { freeWeapon(q.g); this.fprojs.delete(id); continue; }
+      if (q.ret && !q.back && q.t > (q.life - 1.6) / 2) q.back = true;
+      const c = q.back ? chest(q.who) : q.turn > 0 && q.tgt >= 0 ? chest(q.tgt) : null;
+      if (c) {
+        [q.vx, q.vy, q.vz] = steerVec(q.vx, q.vy, q.vz, c[0] - q.x, c[1] - q.y, c[2] - q.z, (q.back ? 5 : q.turn) * dt * (q.t < 0.12 ? 0.3 : 1));
+      }
+      q.x += q.vx * dt; q.y += q.vy * dt; q.z += q.vz * dt;
+      q.g.position.set(q.x, q.y, q.z); tv.set(q.x + q.vx, q.y + q.vy, q.z + q.vz); q.g.lookAt(tv);
+      if (q.fl === 'point') q.w.rotation.set(Math.PI / 2, 0, 0);
+      else if (q.fl === 'flip') q.w.rotation.set(q.t * 16, 0, 0);
+      else if (q.fl === 'flat') q.w.rotation.set(Math.PI / 2, 0, q.t * 22);
+      else q.w.rotation.set(q.t * 5, q.t * 7, 0);
+      fx.trail(q.x, q.y, q.z, q.col, q.kind ? 0.22 : 0.45, 0.3);
+      if (Math.random() < 0.3) this.forgeFlavor(q.x, q.y, q.z, q.els[Math.floor(Math.random() * q.els.length)], q.col, 0.3);
+    }
+    for (let i = this.forbits.length - 1; i >= 0; i--) {
+      const o = this.forbits[i]; o.t += dt;
+      const c = chest(o.who);
+      if (o.t > o.dur || !c) { for (const g of o.gs) { fx.puff(g.position.x, g.position.y, g.position.z, 3, o.col, 0.2, 1, 0.4, 0.2, 0.5, 0.3, 0.4); freeWeapon(g); } this.forbits.splice(i, 1); continue; }
+      const th = o.ang + o.t * 4.2;
+      o.gs.forEach((g, k) => {
+        const pa = th + k * 6.2832 / o.n, x = c[0] + o.off[0] + Math.cos(pa) * o.r, z = c[2] + o.off[1] + Math.sin(pa) * o.r, y = c[1] + Math.sin(o.t * 3 + k) * 0.12;
+        g.position.set(x, y, z); g.rotation.set(0, -pa - Math.PI / 2, 0);
+        if (Math.random() < 0.25) fx.trail(x, y, z, o.col, 0.3, 0.25);
+      });
+    }
+    for (const [, m] of this.ftraps) {
+      m.t += dt; const armed = m.t > 0.7;
+      m.mat.emissiveIntensity = !armed ? 0.25 : Math.sin(m.t * (m.t > 8 ? 22 : 9)) > 0 ? 1.8 : 0.35;
+      if (armed && (m.ring -= dt) <= 0) { m.ring = 1.1; fx.ring(m.x, m.y + 0.06, m.z, Math.max(1.3, m.r * 0.55), m.col, 0.5, 0.35); }
+    }
+    for (const [who, h] of this.fprops) if (this.t > h.until || this.views.get(who) !== h.v) { freeWeapon(h.g); this.fprops.delete(who); }
+  }
   // forge clones (follow your moves beside you) and decoys (a frozen copy of you)
   addGhost(who, kind, dx, dz, dur, col) {
     const p = this.players.get(who), st = this.cur?.get(who); if (!p || !st || this.ghosts.length > 12) return;
@@ -284,6 +341,7 @@ export class Client {
     }
     for (const [id, v] of this.views) if (!seen.has(id)) { v.setVisible(false); if (v.bubble) v.bubble.visible = false; }
     if (this.ghosts.length) this.animGhosts(dt);
+    if (this.fprojs?.size || this.forbits?.length || this.ftraps?.size || this.fprops?.size) this.animForge(dt);
     // objects
     for (const [id, ob] of b.objs) {
       const oa = a.objs.get(id) || ob;
@@ -379,6 +437,10 @@ export class Client {
   }
   forgeFlavor(x, y, z, elem, col, n = 1) {
     const fx = this.fx;
+    if (elem && elem.includes(',')) { for (const el of elem.split(',')) this.forgeFlavor(x, y, z, el, col, n * 0.7); return; }
+    if (elem === 'nature') { fx.chunks(x, y, z, Math.ceil(5 * n), ['#4fd36b', '#2f9e4a', '#b8f27a'], 3, 0.14); return; }
+    if (elem === 'sound') { fx.ring(x, y, z, 0.8 * n + 0.3, '#ff9ee8', 0.35, 0.6); fx.ring(x, y, z, 1.4 * n + 0.3, '#ffffff', 0.45, 0.3); return; }
+    if (elem === 'steel') { fx.sparks(x, y, z, Math.ceil(9 * n), '#f2f6ff', 7, 0.25, 0.1, -6); return; }
     if (elem === 'fire') for (let i = 0; i < 2 * n; i++) fx.fire(x + (Math.random() - 0.5) * n, y, z + (Math.random() - 0.5) * n, 1.2);
     else if (elem === 'ice') fx.chunks(x, y, z, 4 * n, ['#e6f7ff', '#bfe6fb'], 4, 0.15);
     else if (elem === 'lightning') fx.sparks(x, y, z, 10 * n, '#ffffff', 9, 0.2, 0.1, 0);
@@ -728,11 +790,13 @@ export class Client {
         break;
       }
       case 'forge': {
-        const [, shape, who, x, y, z, x2, y2, z2, r, col, elem] = e, c = new THREE.Color(col);
+        const [, shape, who, x, y, z, x2, y2, z2, r, col, elem] = e, c = new THREE.Color(col), el0 = String(elem).split(',')[0];
         if (shape === 'ring') { fx.ring(x, y, z, r, col, 0.5); fx.ring(x, y + 0.5, z, r * 0.7, '#ffffff', 0.35); fx.sparks(x, y + 0.4, z, 36, col, r * 1.6, 0.5, 0.2, 0); fx.dust(x, y, z, 14, r * 0.4); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28; this.forgeFlavor(x + Math.cos(a) * r * 0.7, y + 0.3, z + Math.sin(a) * r * 0.7, elem, col); } sfx.play('clap', [x, y, z]); }
         else if (shape === 'cone') { const dx = (x2 - x) / r, dz = (z2 - z) / r; for (let i = 0; i < 46; i++) { const a = (Math.random() - 0.5) * 1.1, cs = Math.cos(a), sn = Math.sin(a), sp = r * (1.5 + Math.random() * 1.5); fx.norm.add(x + dx * 0.5, y, z + dz * 0.5, (dx * cs - dz * sn) * sp, (Math.random() - 0.4) * 2, (dz * cs + dx * sn) * sp, 0.4, 0.3, 0.8, c, 0, 2, 0.7); } this.forgeFlavor(x2, y2, z2, elem, col, 1.5); sfx.play('push', [x, y, z], 1.2); }
         else if (shape === 'beam') { const n = 30; for (let i = 0; i <= n; i++) { const tt = i / n; fx.trail(x + (x2 - x) * tt, y + (y2 - y) * tt, z + (z2 - z) * tt, col, 0.5, 0.35); fx.trail(x + (x2 - x) * tt, y + (y2 - y) * tt, z + (z2 - z) * tt, '#ffffff', 0.22, 0.25); } fx.flashAt(x2, y2, z2, 4); this.forgeFlavor(x2, y2, z2, elem, col, 1.5); sfx.play('dash', [x, y, z], 1); sfx.play('crack', [x2, y2, z2], 0.6); }
-        else if (shape === 'strike') { for (let i = 0; i < 16; i++) fx.trail(x, y + i * 0.6, z, col, 0.7, 0.4); fx.explosion(x, y + 0.3, z, r * 0.8, elem === 'fire' ? 1 : elem === 'earth' ? 2 : 0); fx.ring(x, y + 0.1, z, r * 1.2, col, 0.6); this.forgeFlavor(x, y + 0.5, z, elem, col, 2); sfx.play('boom', [x, y, z], 1); if (this.near(x, y, z, 20)) this.shake = Math.max(this.shake, 0.5); }
+        else if (shape === 'strike') { for (let i = 0; i < 16; i++) fx.trail(x, y + i * 0.6, z, col, 0.7, 0.4); fx.explosion(x, y + 0.3, z, r * 0.8, el0 === 'fire' ? 1 : el0 === 'earth' ? 2 : 0); fx.ring(x, y + 0.1, z, r * 1.2, col, 0.6); this.forgeFlavor(x, y + 0.5, z, elem, col, 2); sfx.play('boom', [x, y, z], 1); if (this.near(x, y, z, 20)) this.shake = Math.max(this.shake, 0.5); }
+        else if (shape === 'boom') { fx.ring(x, y + 0.1, z, r, col, 0.5); for (let i = 0; i < 5; i++) { const a = i / 5 * 6.28; this.forgeFlavor(x + Math.cos(a) * r * 0.6, y + 0.4, z + Math.sin(a) * r * 0.6, elem, col); } }
+        else if (shape === 'pop') { fx.ring(x, y + 0.1, z, r, col, 0.35, 0.6); fx.sparks(x, y + 0.5, z, 12, col, 4, 0.35, 0.14, -4); this.forgeFlavor(x, y + 0.5, z, elem, col, 0.8); }
         else if (shape === 'dash') { const n = 14; for (let i = 0; i <= n; i++) { const tt = i / n; fx.trail(x + (x2 - x) * tt, y, z + (z2 - z) * tt, col, 0.6, 0.5); } this.forgeFlavor(x, y, z, elem, col); sfx.play('dash', [x, y, z], 1.2); }
         break;
       }
@@ -742,10 +806,16 @@ export class Client {
         // the attack's name and a flourish for the move
         const [, who, x, y, z, anim, col] = e, nm = this.players.get(who)?.forge?.name;
         if (nm) this.text(nm.toUpperCase() + '!', x, y + 2.6, z, 'big hot');
+        const pf = this.players.get(who)?.forge;
+        if (pf?.weapon) this.holdWeapon(who, pf.weapon, pf.color, 0.9 + ((pf.combo || (pf.shape === 'projectile' ? 1 : pf.count) || 1) - 1) * 0.4);
         fx.ring(x, y + 0.08, z, 1.3, col, 0.4, 0.6); fx.sparks(x, y + 1, z, 12, col, 3, 0.4, 0.14, 2);
         if (anim === 'cast') { fx.sparks(x, y + 2.3, z, 26, col, 2.5, 0.7, 0.14, 3); fx.ring(x, y + 2.4, z, 0.7, col, 0.6, 0.8); }
         else if (anim === 'dance') { fx.confetti(x, y + 1.6, z, 24); sfx.play('ding', [x, y, z], 1.4); }
-        else if (anim === 'leap' || anim === 'stomp') fx.dust(x, y, z, 10, 0.9);
+        else if (anim === 'leap' || anim === 'stomp' || anim === 'kick') fx.dust(x, y, z, 10, 0.9);
+        else if (anim === 'charge') for (let i = 0; i < 16; i++) { const a = i / 16 * 6.28; this.fx.norm.add(x + Math.cos(a) * 1.6, y + 1, z + Math.sin(a) * 1.6, -Math.cos(a) * 2.6, 0.3, -Math.sin(a) * 2.6, 0.6, 0.25, 0.05, new THREE.Color(col), 0, 0, 0.9); }
+        else if (anim === 'roar') { fx.ring(x, y + 1.6, z, 1.8, col, 0.5, 0.6); fx.ring(x, y + 1.6, z, 3, '#ffffff', 0.6, 0.35); this.text('RAAAH!', x, y + 2.2, z, 'hot'); }
+        else if (anim === 'float') fx.puff(x, y + 0.1, z, 8, col, 0.6, 0.8, 0.9, 0.3, 1, 0.6, 0.45);
+        else if (anim === 'swing' || anim === 'throw') sfx.play('whistle', [x, y, z], 1.3);
         else if (anim === 'spin') for (let i = 0; i < 14; i++) { const a = i / 14 * 6.28; fx.trail(x + Math.cos(a) * 0.9, y + 1, z + Math.sin(a) * 0.9, col, 0.45, 0.4); }
         else if (anim === 'flip') for (let i = 0; i < 10; i++) { const a = i / 10 * 6.28; fx.trail(x, y + 1.1 + Math.sin(a) * 0.9, z + Math.cos(a) * 0.9, col, 0.4, 0.45); }
         sfx.play(anim === 'leap' || anim === 'flip' ? 'jump' : 'dash', [x, y, z], 0.8);
@@ -764,6 +834,55 @@ export class Client {
         if (i >= 0) { this.ghosts[i].v.dispose(this.scene); this.ghosts.splice(i, 1); }
         fx.confetti(x, y + 1, z, 20); fx.puff(x, y + 0.8, z, 8, col, 0.5, 2, 0.6, 0.4, 1.2, 0.4, 0.5);
         if (this.near(x, y, z, 30)) this.text('DECOY!', x, y + 2.2, z, 'hot');
+        break;
+      }
+      case 'fproj': {
+        const [, id, who, x, y, z, vx, vy, vz, tgt, turn, life, kind, col, els, ret] = e;
+        if (this.fprojs.size > 40) break;
+        const w = makeWeapon(kind, col), g = new THREE.Group(); if (kind) w.scale.setScalar(1.25);
+        g.add(w); g.position.set(x, y, z); this.scene.add(g);
+        this.fprojs.set(id, { g, w, kind, fl: WEAPON_FLIGHT[kind] || 'orb', x, y, z, vx, vy, vz, sp: Math.hypot(vx, vy, vz) || 1, tgt, who, turn, life, ret, t: 0, col, els: String(els).split(','), back: false });
+        const h = this.fprops.get(who); if (kind && h) h.until = 0; // it left your hand
+        sfx.play(kind ? 'dash' : 'whistle', [x, y, z], 0.9);
+        break;
+      }
+      case 'fprojend': {
+        const [, id, x, y, z, how] = e, q = this.fprojs.get(id);
+        if (q) { freeWeapon(q.g); this.fprojs.delete(id); }
+        if (how === 2) { fx.puff(x, y, z, 4, '#ffffff', 0.2, 1, 0.4, 0.2, 0.5, 0.3, 0.4); if (q?.kind) this.holdWeapon(q.who, q.kind, q.col, 0.6); sfx.play('pop', [x, y, z], 1); }
+        else { fx.sparks(x, y, z, 14, q?.col || '#ffffff', 5, 0.4, 0.16, -4); if (q) this.forgeFlavor(x, y, z, q.els.join(','), q.col); sfx.play('hit', [x, y, z], 0.7); }
+        break;
+      }
+      case 'forbit': {
+        const [, who, n, r, dur, ang, kind, col, els, ox, oz] = e, gs = [];
+        if (this.forbits.length > 12) break;
+        for (let k = 0; k < n; k++) { const w = makeWeapon(kind, col), g = new THREE.Group(); if (kind) { w.rotation.set(0, 0, -Math.PI / 2); w.position.x = -0.45; } g.add(w); this.scene.add(g); gs.push(g); }
+        this.forbits.push({ who, n, r, dur, ang, t: 0, gs, off: [ox, oz], col, els });
+        sfx.play('whistle', null, 1.1);
+        break;
+      }
+      case 'forbitend': { for (let i = this.forbits.length - 1; i >= 0; i--) if (this.forbits[i].who === e[1]) this.forbits[i].t = 99; break; }
+      case 'ftrap': {
+        const [, id, who, x, y, z, r, col, els] = e;
+        const g = new THREE.Group(), mat = new THREE.MeshStandardMaterial({ color: '#2b2b33', emissive: col, emissiveIntensity: 0.3, metalness: 0.5, roughness: 0.4 }); mat.userData.own = true;
+        const disc = new THREE.Mesh(TRAP_GEO, mat); disc.castShadow = true; g.add(disc);
+        const cap = new THREE.Mesh(TRAP_CAP, mat); cap.position.y = 0.09; g.add(cap);
+        g.position.set(x, y + 0.06, z); this.scene.add(g);
+        this.ftraps.set(id, { g, mat, t: 0, r, x, y, z, col, ring: 0.7 });
+        fx.dust(x, y, z, 4, 0.5); sfx.play('pop', [x, y, z], 0.7);
+        break;
+      }
+      case 'ftrapend': {
+        const [, id, boom] = e, m = this.ftraps.get(id);
+        if (m) { if (!boom) fx.puff(m.x, m.y + 0.2, m.z, 5, '#9aa0a8', 0.3, 1, 0.6, 0.2, 0.6, 0.4, 0.4); freeWeapon(m.g); this.ftraps.delete(id); }
+        break;
+      }
+      case 'fbolt': {
+        // a jagged bolt of lightning from the sky
+        const [, x, y, z, col] = e; let px = x, pz = z; const top = y + 24;
+        for (let i = 0; i <= 26; i++) { const tt = i / 26, yy = top + (y - top) * tt; if (i % 3 === 0) { px = x + (Math.random() - 0.5) * 1.4 * (1 - tt); pz = z + (Math.random() - 0.5) * 1.4 * (1 - tt); } fx.trail(px, yy, pz, col, 0.55, 0.22); fx.trail(px, yy, pz, '#ffffff', 0.25, 0.18); }
+        fx.flashAt(x, y + 1, z, 5); fx.sparks(x, y + 0.2, z, 18, '#ffffff', 8, 0.3, 0.12, -6); sfx.play('crack', [x, y, z], 1);
+        if (this.near(x, y, z, 25)) this.shake = Math.max(this.shake, 0.25);
         break;
       }
       case 'forgehit': { const [, x, y, z, col, elem] = e; fx.sparks(x, y, z, 10, col, 4, 0.4, 0.16, -4); this.forgeFlavor(x, y, z, elem, col); sfx.play('hit', [x, y, z], 0.8); break; }
