@@ -15,6 +15,19 @@ Matches are peer-to-peer (PeerJS), so the people you play with need to reach the
 - The host picks the game mode (or Random) and can turn chaos events on or off. Everyone votes on the map.
 - Bots can be added or removed in the lobby panel (host only), with Easy, Normal or Hard difficulty.
 
+## Maps
+| Map | Hazards |
+|---|---|
+| 🌋 Volcano Isle | Rising lava, lava bombs, a rock shelf that breaks off |
+| ✈️ Sky Liner | Turbulence, propellers, wings that tear off, a crash landing |
+| 🧊 Frozen Floe | Slippery ice tiles that crack and sink, blizzards |
+| 🏗️ Wrecking Yard | Wrecking ball, spinning sweeper, conveyor belts, deck plates that get ripped away |
+| 🌙 Moon Base | Low gravity, meteors, gravity flux, a crater rim that cracks off |
+| 🏴‍☠️ Pirate Cove | A rocking ship, cannon fire, side walkways that get shot away |
+| 🚂 Rail Rumble | Low bridges sweep the roofs (duck into a low car or hang off the side), sudden braking; in FFA the rear cars break away |
+| 🏙️ Rooftop Rumble | Skylights you can throw people through, a girder to fight on, a news chopper whose downdraft blows you off |
+| 🍳 Kitchen Chaos | Tiny brawlers on a giant counter: hot burners, a rolling pin to jump over, a toaster that launches you |
+
 ## Controls
 | Action | Desktop | Mobile |
 |---|---|---|
@@ -40,4 +53,6 @@ Matches are peer-to-peer (PeerJS), so the people you play with need to reach the
 - TNT blows holes straight through the floor. Meteors and lava bombs wear it down more slowly.
 - Chaos events hit about every 30 to 45 seconds: low gravity, hurricane, butter floor, hyper speed, airstrike or earthquake.
 - Momentum matters: sprinting into slower players knocks them back, big drops knock you over, and running throws go further.
+- Weight matters: carrying a person or an anvil slows you down and lowers your jump. Throwing something heavy pushes you back, which really shows on ice. A captive who mashes to escape makes you stagger.
+- Wind blows light things like beach balls, ducks and toast around. A breaking wall or crate shoves anyone standing next to it, and bodies slammed into walls thud and stay dazed longer.
 - Graphics: High adds bloom and sky reflections, Medium keeps reflections, and Low turns off shadows for phones.

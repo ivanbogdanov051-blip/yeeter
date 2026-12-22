@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import * as CANNON from 'cannon-es';
 import { driveKinematic, makeTex } from './builder.js';
+import { OBJ } from './config.js';
 
 const PI = Math.PI;
 function ring(n, r, y, a0 = 0) {
@@ -52,6 +53,14 @@ function slabGrid(B, R, cell, core, top, h, o, alt = o, skip = null) {
     if (Math.abs(x) < core && Math.abs(z) < core) continue;
     if (skip && skip(x, z)) continue;
     slab(B, cell - 0.06, h, cell - 0.06, x, top + ((i + j) % 2) * 0.02, z, (i + j) % 2 ? alt : o);
+  }
+}
+// a w×d rectangle of nx×nz slabs centred on (x0, z0); cells where core(x, z) is true never crumble (bombs still break them)
+function slabRect(B, x0, z0, w, d, nx, nz, top, h, o, alt = o, core = null) {
+  const cw = w / nx, cd = d / nz;
+  for (let i = 0; i < nx; i++) for (let j = 0; j < nz; j++) {
+    const x = x0 - w / 2 + cw * (i + 0.5), z = z0 - d / 2 + cd * (j + 0.5), k = (i + j) % 2;
+    slab(B, cw - 0.06, h, cd - 0.06, x, top + k * 0.02, z, { ...(k ? alt : o), core: !!(core && core(x, z)) });
   }
 }
 // rings of slabs around a round core, from radius r0 out to r1
@@ -657,6 +666,417 @@ export const MAPS = {
           view.fx.ambientSpray(storm, t);
         },
       };
+    },
+  },
+
+  // ---------------------------------------------------------------- TRAIN
+  train: {
+    name: 'Rail Rumble', icon: '🚂', scale: 1.6, desc: 'A runaway desert train. Duck under low bridges, brace when it brakes, and don\'t get left behind!',
+    theme: { skyTop: '#d9693a', skyBot: '#ffd9a0', fog: '#f0c48c', fogNear: 70, fogFar: 240, sun: '#ffd2a0', sunI: 2.5, hemiSky: '#ffd8b0', hemiGround: '#8a5a32', hemiI: 0.9, sunDir: [-0.5, 0.6, -0.6], ambient: 'speed' },
+    build(B, ctx) {
+      const ffa = ctx.mode === 'ffa', S = B.s;
+      const W = 5.4, L = 11, GAP = 1.1, KINDS = ['loco', 'box', 'gondola', 'flat', 'caboose'];
+      const BAR_Y = 1.15, BAR_H = 1.7; // the low bridge: clears the low cars, not anyone standing on a roof
+      const cars = [];
+      const dark = { color: '#2b2b2b', metal: 0.6, rough: 0.5 };
+      for (let i = 0; i < KINDS.length; i++) {
+        const c = B.compound(), z = 24 - i * (L + GAP), k = KINDS[i], o = { comp: c };
+        cars.push({ c, z: z * S, off: 0, v: 0, loose: -1, gone: false, len: L * S });
+        // undercarriage & wheels (look only)
+        B.box(W - 0.4, 0.7, L - 0.8, 0, -3.25, z, { ...o, ...dark, noPhys: true });
+        if (B.vis) for (const zz of [z - L / 2 + 1.7, z - L / 2 + 3, z + L / 2 - 3, z + L / 2 - 1.7]) for (const s of [-1, 1])
+          B.cyl(0.55, 0.55, 0.25, s * 1.75, -3.55, zz, { ...o, ...dark, rz: PI / 2, noPhys: true, seg: 12 });
+        if (i > 0) {
+          B.box(0.5, 0.3, GAP + 0.6, 0, -3.0, z + L / 2 + GAP / 2, { ...o, ...dark, noPhys: true }); // coupler
+          // a footplate over the coupling, a step below the roofs (it leaves with this car if it breaks away)
+          B.box(W - 1.4, 0.3, GAP + 0.3, 0, -1.55, z + L / 2 + GAP / 2, { ...o, color: '#4a4f55', tex: 'metal', metal: 0.5, texScale: 0 });
+        }
+        if (k === 'loco') {
+          B.box(W, 1.6, L, 0, -2.2, z, { ...o, color: '#2d3436', metal: 0.5, rough: 0.5 });
+          B.cyl(1.5, 1.5, 7.2, 0, -0.5, z + 1.6, { ...o, color: '#1e272e', metal: 0.6, rough: 0.35, rx: PI / 2, seg: 18 });
+          B.box(W, 2.2, 3.2, 0, -0.3, z - L / 2 + 1.6, { ...o, color: '#b33939', tex: 'metal', metal: 0.4, texScale: 0 });
+          B.cyl(0.45, 0.35, 1.0, 0, 1.0 - 0.45, z + 4.3, { ...o, ...dark, noPhys: true });
+          B.box(W + 0.2, 0.5, 1.2, 0, -2.9, z + L / 2 + 0.4, { ...o, color: '#c0392b', rx: 0.5, noPhys: true });
+          B.sphere(0.32, 0, -0.5, z + L / 2 - 0.4 + 0.2, { ...o, color: '#fff6c8', emissive: '#ffe08a', ei: 2, noPhys: true });
+        } else if (k === 'box') {
+          B.box(W, 3.4, L, 0, -1.7, z, { ...o, color: '#a93226', tex: 'planks', texScale: 2 });
+          B.box(W + 0.06, 2.4, 3, 0, -1.9, z, { ...o, color: '#7b241c', noPhys: true });
+        } else if (k === 'gondola') {
+          B.box(W, 1.8, L, 0, -2.7, z, { ...o, color: '#3c6e47', tex: 'metal', texScale: 2 });
+          for (const s of [-1, 1]) {
+            B.box(0.35, 1.8, L, s * (W / 2 - 0.175), -0.9, z, { ...o, color: '#2f5d3a', tex: 'metal', texScale: 0 });
+            B.box(W - 0.7, 1.8, 0.35, 0, -0.9, z + s * (L / 2 - 0.175), { ...o, color: '#2f5d3a', tex: 'metal', texScale: 0 });
+          }
+          for (const [x, zz] of [[1, z - 3.5], [-1, z + 3.5]]) B.box(1.2, 1.2, 1.2, x, -1.2, zz, { ...o, color: '#c8873f', tex: 'planks', texScale: 0, brk: 16 });
+        } else if (k === 'flat') {
+          B.box(W, 1.0, L, 0, -1.9, z, { ...o, color: '#6d4c2f', tex: 'planks', texScale: 2 });
+          for (const [x, zz, n] of [[1, z - 3, 2], [-1, z + 3, 1], [1, z + 2.5, 1]]) for (let h = 0; h < n; h++)
+            B.box(1.4, 1.4, 1.4, x, -0.7 + h * 1.4, zz, { ...o, color: h ? '#b97a3a' : '#c8873f', tex: 'planks', texScale: 0, brk: 16 });
+        } else {
+          B.box(W, 3.4, L, 0, -1.7, z, { ...o, color: '#c0392b', tex: 'planks', texScale: 2 });
+          B.box(2.4, 1.0, 3, 0, 0.5, z + 1, { ...o, color: '#922b21', tex: 'planks', texScale: 0 });
+          B.box(W, 0.2, 1.4, 0, -3.0, z - L / 2 - 0.7, { ...o, color: '#5d4037', noPhys: true });
+        }
+      }
+      // the low bridge: a kinematic girder that sweeps the length of the train
+      const bar = B.box(16 / S, BAR_H, 1.4, 0, BAR_Y + BAR_H / 2, 0, { kin: true, color: '#55606a', tex: 'metal', metal: 0.6, texScale: 0, ud: { hazard: 17 } });
+      let bridgeG = null;
+      if (bar.mesh) {
+        bridgeG = new THREE.Group(); B.root.add(bridgeG); bridgeG.add(bar.mesh); bar.mesh.position.set(0, BAR_Y + BAR_H / 2, 0);
+        for (const s of [-1, 1]) {
+          B.box(1.4, 12, 1.6, s * 8.5 / S, -3.5, 0, { color: '#6d7b85', tex: 'metal', noPhys: true, parent: bridgeG });
+          B.box(0.3, 3.2, 1.4, s * 3.5 / S, BAR_Y + BAR_H + 1.2, 0, { color: '#4a545c', noPhys: true, parent: bridgeG });
+        }
+        B.box(18 / S, 0.6, 2.2, 0, BAR_Y + BAR_H + 2.9, 0, { color: '#4a545c', noPhys: true, parent: bridgeG });
+      }
+      // scenery that streams past
+      const props = [];
+      let sandTex = null, sleeperTex = null;
+      if (B.vis) {
+        sandTex = B.box(900 / S, 1, 900, 0, -4.9, 0, { color: '#e2b77a', tex: 'sand', rep: [90, 90], noPhys: true, cast: false }).mesh.material.map;
+        sleeperTex = B.box(3.4, 0.14, 900, 0, -4.32, 0, { color: '#6d4c2f', tex: 'planks', rep: [1, 380], noPhys: true, cast: false }).mesh.material.map;
+        for (const s of [-1, 1]) B.box(0.16, 0.2, 900, s * 0.72, -4.15, 0, { color: '#9aa3ad', metal: 0.8, rough: 0.3, noPhys: true, cast: false });
+        for (let i = 0; i < 34; i++) {
+          const g = new THREE.Group(), side = i % 2 ? 1 : -1, kind = i % 5;
+          if (kind < 2) { // cactus
+            B.cyl(0.5, 0.6, 5, 0, -2.4, 0, { color: '#3f8f4f', noPhys: true, seg: 8, parent: g });
+            B.cyl(0.35, 0.35, 2.4, 0.9, -1.6, 0, { color: '#3f8f4f', noPhys: true, seg: 8, parent: g });
+          } else if (kind === 2) { // telegraph pole
+            B.cyl(0.18, 0.22, 9, 0, 0, 0, { color: '#6d4c2f', noPhys: true, seg: 6, parent: g });
+            B.box(2.4 / S, 0.2, 0.2, 0, 4, 0, { color: '#6d4c2f', noPhys: true, parent: g });
+          } else B.sphere(1.2 + (i % 3), 0, -4.3, 0, { color: '#b5835a', ico: 0, flat: true, noPhys: true, parent: g });
+          g.position.set(side * (14 + (i * 7.3) % 40), 0, -300 + i * 18); B.root.add(g); props.push(g);
+        }
+        for (let i = 0; i < 9; i++) { const a = i / 9 * PI * 2 + 0.3; B.box(30 + (i % 3) * 14, 18 + (i % 4) * 8, 26, Math.sin(a) * 170, 4, Math.cos(a) * 170, { color: '#b5653a', tex: 'rock', noPhys: true, flat: true, cast: false }); }
+      }
+      let bridgeZ = 400, nextBridge = 14, brakeT = 0, nextBrake = 24, spd = 34, warnCar = -1;
+      const loose = ffa ? [[4, 30], [3, 62], [2, 96]] : []; // [car, time]: rear cars break away in FFA
+      const placeCar = (car, dt) => {
+        if (car.c.body) { if (dt) driveKinematic(car.c.body, 0, 0, car.off, 0, 0, 0, 1, dt); else car.c.body.position.set(0, 0, car.off); }
+        if (car.c.group) car.c.group.position.z = car.off;
+      };
+      const placeBar = (dt) => {
+        if (bar.body) {
+          if (dt && Math.abs(bridgeZ - bar.body.position.z) < 20) driveKinematic(bar.body, 0, BAR_Y + BAR_H / 2, bridgeZ, 0, 0, 0, 1, dt);
+          else { bar.body.position.set(0, BAR_Y + BAR_H / 2, bridgeZ); bar.body.velocity.set(0, 0, 0); }
+        }
+        if (bridgeG) { bridgeG.position.z = bridgeZ; bridgeG.visible = Math.abs(bridgeZ) < 380; }
+      };
+      const onCar = (x, z, car) => Math.abs(x) < (W / 2 + 0.4) * S && Math.abs(z - car.z - car.off) < car.len / 2 + 0.5;
+      const inst = {
+        spawns: [[1.3, 0.1, 8], [-1.3, 0.1, 8], [1.3, 0.1, 14], [-1.3, 0.1, 14], [0, 0.9, 19.6], [1.3, -1.7, -1.6], [-1.3, -1.7, -1.6], [0, -1.7, 1.5]],
+        hills: [[0, 0, 11.9, 2.4], [0, -1.8, -0.2, 2.4], [0, 0.8, 19.6, 1.6], [0, -1.4, -12.3, 2.4], [0, 1, -23.4, 1.6]],
+        cps: [[0, 0.8, 19.6, 2], [0, -1.8, -0.2, 2.4], [0, 0, -25.4, 2.4], [0, 0, 11.9, 2.4]],
+        objects: [['crate', 1, 0.6, 9], ['banana', 0, 0.3, 13], ['tnt', -1, -1.2, 0], ['bowling', 1, -1.2, -4], ['fish', -1, -1, -12], ['anvil', 1, -1, -17],
+          ['beach', 0, 0.8, -28], ['duck', 0, 1.3, -26], ['tnt', 0, -1, 26], ['crate', 1, 0.6, 12]],
+        center: [0, 13], bound: 70, cause: 'fall', killY: () => -3.4, // centre = middle of the boxcar roof (bots fall back here)
+        wind: { x: 0, z: -0.8 },
+        // bots: get off a car that's about to break away
+        danger(x, y, z) {
+          for (const [ci] of loose) { const car = cars[ci]; if ((car.loose >= 0 || warnCar === ci) && onCar(x, z, car)) return [0, cars[ci - 1].z]; }
+          // a bridge is coming and I'm up on a roof: get down into a low car
+          if (bridgeZ < 170 && bridgeZ > z - 6 && y > -0.6) {
+            for (const ci of [2, 3]) if (cars[ci].loose < 0) return [0, cars[ci].z + (z > cars[ci].z ? 2 : -2)];
+            return [2.2 * S * (x < 0 ? -1 : 1), cars[0].z + 2];
+          }
+          return null;
+        },
+        update(dt, t, sim) {
+          // low bridges
+          if (bridgeZ > 300 && t > nextBridge) { bridgeZ = 150; sim.announce('🌉 LOW BRIDGE!', 'Duck into a low car or hang off the side!'); }
+          if (bridgeZ < 300) {
+            bridgeZ -= 42 * dt;
+            // it clips anything stacked too tall
+            if (Math.abs(bridgeZ) < 50) for (const e of sim.brk) {
+              if (e.dead) continue; const p = sim.brkPos(e);
+              if (p[1] + e.he[1] > BAR_Y + 0.05 && Math.abs(p[2] - bridgeZ) < e.he[2] + 0.9) sim.breakPiece(e);
+            }
+            if (bridgeZ < -160) { bridgeZ = 400; nextBridge = t + 13 + sim.rng() * 8; }
+          }
+          placeBar(dt);
+          // emergency brakes: everyone lurches toward the engine
+          if (t > nextBrake) {
+            nextBrake = t + 22 + sim.rng() * 10; brakeT = 1.6;
+            sim.announce('🛑 BRAKES!', 'Brace yourself!'); sim.fx('shake', 1);
+            for (const a of sim.actors) {
+              if (a.state === 'stand') { a.ctrl.velocity.z += 8 + sim.rng() * 3; a.knockT = 0.5; if (sim.rng() < 0.35 - 0.04 * sim.up(a, 'bal') - (sim.has(a, 'sticky') ? 0.2 : 0)) sim.knock(a, 0, 4, 9, null, 1.3, true); }
+              else if (a.state === 'rag') for (const p of a.parts) { p.velocity.z += 7; p.wakeUp(); }
+            }
+            for (const ob of sim.objs) if (!ob.heldBy) { ob.body.velocity.z += 7; ob.body.wakeUp(); }
+          }
+          brakeT = Math.max(0, brakeT - dt);
+          spd += ((brakeT > 0 ? 16 : 34) - spd) * Math.min(1, dt * 1.5);
+          // in FFA the rear cars break loose one by one
+          for (const [ci, at] of loose) {
+            const car = cars[ci];
+            if (car.loose < 0 && t > at - 4 && warnCar !== ci) { warnCar = ci; sim.announce(['', '', '🔗 The gondola is coming loose!', '🔗 The flatcar is coming loose!', '🔗 The caboose is coming loose!'][ci], 'Jump forward!'); }
+            if (car.loose < 0 && t > at) { car.loose = t; sim.fx('shake', 0.6); }
+            if (car.loose >= 0 && !car.gone) {
+              car.v = Math.min(26, car.v + dt * 4.5); car.off -= car.v * dt;
+              placeCar(car, dt);
+              if (car.off < -220) { car.gone = true; if (car.c.body) { car.c.body.position.set(0, -600, 0); car.c.body.velocity.set(0, 0, 0); } }
+            }
+          }
+        },
+        state: () => [bridgeZ, spd, brakeT, ...cars.map(c => c.off)],
+        apply(s) {
+          bridgeZ = s[0]; spd = s[1]; brakeT = s[2];
+          cars.forEach((c, i) => { c.off = s[3 + i]; if (c.c.group) { c.c.group.position.z = c.off; c.c.group.visible = c.off > -400; } });
+          placeBar(0);
+        },
+        frame(dt, t, view) {
+          if (sandTex) sandTex.offset.y -= dt * spd / 10;
+          if (sleeperTex) sleeperTex.offset.y -= dt * spd * 380 / 900;
+          for (const g of props) { g.position.z -= spd * dt; if (g.position.z < -320) g.position.z += 34 * 18; }
+          const cz = (cars[0].z + 4.3 * S) + cars[0].off;
+          if (Math.random() < 0.7) view.fx.smoke((Math.random() - 0.5) * 0.4, 1.7, cz, 0.4, '#5a5a5a', 2.2, [0, 3, -spd * 0.7]);
+          if (brakeT > 0) for (const car of cars) if (car.off > -5 && Math.random() < 0.5) view.fx.sparks((Math.random() < 0.5 ? -1 : 1) * 1.75 * S, -3.9, car.z + (Math.random() - 0.5) * car.len, 3, '#ffd27a', 5, 0.3, 0.12);
+          view.fx.ambientSpeed(t); view.fx.ambientDust(t);
+        },
+      };
+      return inst;
+    },
+  },
+
+  // ---------------------------------------------------------------- ROOFTOPS
+  roof: {
+    name: 'Rooftop Rumble', icon: '🏙️', scale: 1.5, desc: 'Night-time city rooftops. Throw people through skylights, fight on a girder, and dodge the news chopper\'s downdraft.',
+    theme: { skyTop: '#060a22', skyBot: '#3b2a63', fog: '#251c46', fogNear: 60, fogFar: 230, sun: '#aab8ff', sunI: 1.7, hemiSky: '#7d6bd6', hemiGround: '#1a1430', hemiI: 1.0, sunDir: [0.4, 1, 0.3], ambient: 'dust', stars: true },
+    build(B) {
+      const S = B.s;
+      const con = { color: '#8a8f98', tex: 'noise', texScale: 0, rough: 0.95 }, con2 = { color: '#7c818a', tex: 'noise', texScale: 0, rough: 0.95 };
+      const glass = { color: '#9fd8ff', opacity: 0.45, metal: 0.2, rough: 0.05, emissive: '#2a6a9a', ei: 0.4 };
+      // roof A (main, 20×20): middle 3×3 never crumbles; its centre cell is a skylight over a deep atrium
+      for (let i = 0; i < 5; i++) for (let j = 0; j < 5; j++) {
+        const x = -8 + i * 4, z = -8 + j * 4, k = (i + j) % 2, inner = Math.abs(x) < 6 && Math.abs(z) < 6;
+        if (x === 0 && z === 0) { B.box(3.9, 0.3, 3.9, 0, -0.15, 0, { ...glass, brk: 14 }); continue; }
+        slab(B, 3.94, 1, 3.94, x, k * 0.02, z, { ...(k ? con2 : con), core: inner });
+      }
+      // roof B (lower, east), all slabs, with a breakable ramp down from A and a pad to get back up
+      slabRect(B, 19, 2, 12, 12, 3, 3, -3, 1, { color: '#6e5a4d', tex: 'noise', texScale: 0 }, { color: '#62503f', tex: 'noise', texScale: 0 });
+      B.box(4.5, 0.3, 2.4, 11.5, -1.5, 0, { color: '#7a5a3a', tex: 'planks', texScale: 0, rz: -0.785, brk: 30 });
+      // a second skylight on roof B
+      B.box(2.6, 0.3, 2.6, 21, -3.15, 4, { ...glass, brk: 12 });
+      pad(B, 16, -3, 6.5);
+      // roof C (high, west): solid; reached by a ramp
+      B.box(10, 1, 12, -18, 2.5, -2, { color: '#8a7f99', tex: 'noise', texScale: 0 });
+      B.box(4.4, 0.3, 3, -11.5, 1.5, -2, { color: '#5a6066', tex: 'metal', texScale: 0, rz: -0.785 });
+      // roof D (north) across a steel girder you have to balance along
+      slabRect(B, 0, -21, 8, 8, 2, 2, 0, 1, con, con2);
+      slab(B, 0.9, 0.5, 9, 0, 0.03, -12.5, { color: '#c0392b', tex: 'metal', texScale: 0, metal: 0.5, hp: 50 });
+      // rooftop clutter: AC units, vents, a neon sign
+      for (const [x, z, top] of [[7, 7, 0], [-7, 6, 0], [22, -2, -3], [16, -1, -3], [-20, -6, 3], [2, -23, 0]])
+        B.box(1.8, 1.3, 1.4, x, top + 0.65, z, { color: '#c9ced6', tex: 'metal', metal: 0.4, texScale: 0, brk: 30 });
+      for (const [x, z] of [[-7, -7], [7, -6]]) B.cyl(0.5, 0.5, 1.2, x, 0.6, z, { color: '#9aa0a8', metal: 0.5, brk: 20 });
+      // neon billboard on roof C: smash the frame and the tubes go with it
+      const sign = [B.box(7, 3, 0.4, -18, 4.5, -7.7, { color: '#1a1a2e' }),
+        B.box(6.6, 0.5, 0.45, -18, 5.3, -7.5, { color: '#ff3fa4', emissive: '#ff3fa4', ei: 2.4, noPhys: true }),
+        B.box(6.6, 0.5, 0.45, -18, 4.1, -7.5, { color: '#3fe0ff', emissive: '#3fe0ff', ei: 2.4, noPhys: true })];
+      B.brkAdd(60, sign, { x: -18 * S, y: 4.5, z: -7.7 * S, r: 3.2, vol: 6, he: [3.5 * S, 1.5, 0.2 * S], color: '#1a1a2e' });
+      if (B.vis) {
+        // water tower
+        for (const [x, z] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) B.cyl(0.12, 0.12, 4, -20 + x * 1.2 / S, 5, 1 + z * 1.2 / S, { color: '#5d4037', noPhys: true, seg: 6 });
+        B.cyl(1.8, 1.8, 3, -20, 8.5, 1, { color: '#8d6e63', tex: 'planks', noPhys: true });
+        B.cyl(0.1, 2.0, 1.2, -20, 10.6, 1, { color: '#5d4037', noPhys: true });
+        // the buildings under the roofs (hollow, so a broken skylight shows the drop)
+        for (const [x, z, w, d, top, col] of [[0, 0, 20, 20, -1, '#3d3550'], [19, 2, 12, 12, -4, '#4a3b36'], [-18, -2, 10, 12, 2, '#40384f'], [0, -21, 8, 8, -1, '#353046']]) {
+          const h = 60, y = top - h / 2;
+          for (const s of [-1, 1]) {
+            B.box(w, h, 0.5, x, y, z + s * (d / 2 - 0.25), { color: col, tex: 'windows', emissive: '#ffffff', ei: 0.9, noPhys: true, cast: false, rep: [Math.round(w / 3), 20] });
+            B.box(0.5, h, d, x + s * (w / 2 - 0.25), y, z, { color: col, tex: 'windows', emissive: '#ffffff', ei: 0.9, noPhys: true, cast: false, rep: [Math.round(d / 3), 20] });
+          }
+        }
+        B.box(4, 0.4, 4, 0, -16, 0, { color: '#ffcf70', emissive: '#ffb347', ei: 0.8, noPhys: true }); // atrium lobby far below
+        // the city around
+        for (let i = 0; i < 46; i++) {
+          const a = i / 46 * PI * 2 + (i % 3) * 0.05, r = 34 + (i % 5) * 9 + (i % 2) * 6, w = 6 + (i % 4) * 2.5, h = 40 + ((i * 37) % 50);
+          B.box(w, h, w, Math.sin(a) * r, -64 + h / 2 + (i % 3) * 6, Math.cos(a) * r, { color: '#2a2540', tex: 'windows', emissive: '#ffffff', ei: 0.85, noPhys: true, cast: false, rep: [2, Math.round(h / 8)] });
+        }
+        B.box(500, 1, 500, 0, -64, 0, { color: '#14121f', noPhys: true, cast: false });
+      }
+      // the news chopper: circles the block, then hovers and blasts a spot with its downdraft
+      let heli = null, rotor = null, beam = null;
+      if (B.vis) {
+        heli = new THREE.Group(); B.root.add(heli);
+        B.sphere(1.3, 0, 0, 0, { color: '#e8e8e8', metal: 0.4, rough: 0.35, noPhys: true, parent: heli, scale: [1, 0.9, 1.4] });
+        B.box(0.4 / S, 0.4, 4, 0, 0.2, -2.6, { color: '#e8e8e8', noPhys: true, parent: heli });
+        B.box(0.9 / S, 0.25, 0.6, 0, -1.1, 0, { color: '#333', noPhys: true, parent: heli });
+        rotor = new THREE.Group(); rotor.position.y = 1.3; heli.add(rotor);
+        B.box(9 / S, 0.08, 0.3, 0, 0, 0, { color: '#222', noPhys: true, parent: rotor }); B.box(0.3 / S, 0.08, 9, 0, 0, 0, { color: '#222', noPhys: true, parent: rotor });
+        const bm = new THREE.Mesh(new THREE.ConeGeometry(4.5, 16, 24, 1, true), new THREE.MeshBasicMaterial({ color: '#fff6c8', transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide }));
+        bm.position.y = -8; heli.add(bm); beam = bm; B.geos.push(bm.geometry); B.mats['beam'] = bm.material;
+      }
+      let hx = 30, hz = 0, hy = 16, mode = 0, tx = 0, tz = 0, nextHover = 20, hoverEnd = 0, ang = 0;
+      const R = 7 * S; // downdraft radius
+      const inst = {
+        spawns: ring(8, 5.8, 0.1, 0.4),
+        hills: [[0, 0, -5.5, 2.4], [-18, 3, -2, 2.6], [19, -3, 2, 2.6], [0, 0, -21, 2.2]],
+        cps: [[-18, 3, -2, 2.5], [0, 0, -21, 2.2], [19, -3, -1, 2.5], [0, 0, 6, 2.5]],
+        objects: [['crate', 4, 0.6, 3], ['crate', -4, 0.6, -3], ['tnt', 6, 0.6, -6], ['tnt', 20, -2.4, -3], ['tnt', -17, 3.6, 2], ['bowling', -3, 0.6, 5], ['beach', 3, 0.8, -4],
+          ['banana', 0, 0.3, 6], ['fish', 18, -2.4, 6], ['anvil', -20, 3.6, -4], ['duck', 1, 0.6, -21]],
+        center: [0, 4], bound: 70, cause: 'fall', killY: () => -12, pads: [[16, -3, 6.5, 16, 4]], // not the skylight!
+        update(dt, t, sim) {
+          if (mode === 0) {
+            ang += dt * 0.25; tx = Math.sin(ang) * 30 * S; tz = Math.cos(ang) * 30 * S;
+            if (t > nextHover) {
+              mode = 1; hoverEnd = t + 9;
+              const pick = sim.actors.filter(a => a.state === 'stand'); const a = pick.length && sim.rng() < 0.7 ? pick[Math.floor(sim.rng() * pick.length)] : null;
+              tx = a ? a.ctrl.position.x : (sim.rng() - 0.5) * 20 * S; tz = a ? a.ctrl.position.z : (sim.rng() - 0.5) * 20 * S;
+              sim.announce('🚁 NEWS CHOPPER!', 'Its downdraft blows everyone away!');
+            }
+          } else if (t > hoverEnd) { mode = 0; nextHover = t + 16 + sim.rng() * 8; ang = Math.atan2(hx, hz); }
+          const k = Math.min(1, dt * (mode ? 0.9 : 0.6));
+          hx += (tx - hx) * k; hz += (tz - hz) * k; hy += ((mode ? 11 : 17) - hy) * k;
+          // downdraft once it is over the spot: blows people and things outward and down
+          if (mode && t < hoverEnd - 0.5 && Math.hypot(tx - hx, tz - hz) < 3) {
+            const push = (v, x, z, f) => { const dx = x - hx, dz = z - hz, d = Math.hypot(dx, dz); if (d > R || d < 0.01) return false; const s = (1 - d / R) * f * dt; v.x += dx / d * s; v.z += dz / d * s; v.y -= s * 0.3; return true; };
+            for (const a of sim.actors) {
+              if (a.state === 'stand') {
+                const p = a.ctrl.position, sticky = sim.has(a, 'sticky');
+                push(a.ctrl.velocity, p.x, p.z, sticky ? 25 : 70);
+                // right under the rotor it can bowl you clean over
+                const d = Math.hypot(p.x - hx, p.z - hz);
+                if (d < R * 0.55 && !sticky && sim.rng() < dt * (1.1 - 0.1 * sim.up(a, 'bal'))) sim.knock(a, (p.x - hx) / (d || 1) * 9, 3, (p.z - hz) / (d || 1) * 9, null, 1.2, true);
+              }
+              else if (a.state === 'rag' && !a.heldBy) for (const p of a.parts) if (push(p.velocity, p.position.x, p.position.z, 30)) p.wakeUp();
+            }
+            for (const ob of sim.objs) if (!ob.heldBy && push(ob.body.velocity, ob.body.position.x, ob.body.position.z, 60 / Math.sqrt(OBJ[ob.type].mass))) ob.body.wakeUp();
+          }
+        },
+        state: () => [hx, hz, hy, mode, tx, tz],
+        apply(s) { hx = s[0]; hz = s[1]; hy = s[2]; mode = s[3]; tx = s[4]; tz = s[5]; },
+        frame(dt, t, view) {
+          if (heli) {
+            heli.position.set(hx, hy, hz); heli.rotation.y = Math.atan2(tx - hx, tz - hz) || heli.rotation.y;
+            heli.rotation.z = Math.sin(t * 0.8) * 0.05; rotor.rotation.y += dt * 30;
+            beam.visible = mode > 0;
+            if (mode && Math.hypot(tx - hx, tz - hz) < 3) {
+              const n = Math.random() < 0.8 ? 1 : 0;
+              for (let i = 0; i < n; i++) { const a = Math.random() * PI * 2, r = Math.random() * R; view.fx.dust(hx + Math.sin(a) * r, 0.1, hz + Math.cos(a) * r, 2, 1.2); }
+            }
+          }
+          view.fx.ambientDust(t);
+        },
+      };
+      return inst;
+    },
+  },
+
+  // ---------------------------------------------------------------- KITCHEN
+  kitchen: {
+    name: 'Kitchen Chaos', icon: '🍳', scale: 1.5, desc: 'Tiny brawlers on a giant kitchen counter. Hot burners, a runaway rolling pin and a toaster that launches you.',
+    theme: { skyTop: '#ffe2b8', skyBot: '#fff4e0', fog: '#f3dcbc', fogNear: 55, fogFar: 190, sun: '#fff1d8', sunI: 2.3, hemiSky: '#fff0dc', hemiGround: '#a0785a', hemiI: 1.0, sunDir: [0.3, 1, 0.6], ambient: 'leaves' },
+    build(B) {
+      const S = B.s;
+      const marble = { color: '#eceae6', tex: 'noise', texScale: 0, rough: 0.35 };
+      const tile = { color: '#ffffff', tex: 'tiles', texScale: 0, rough: 0.4 }, tile2 = { color: '#e8f4ff', tex: 'tiles', texScale: 0, rough: 0.4 };
+      // main counter: a marble stove section in the middle, tiled wings either side that crack off
+      B.box(14, 2, 12, 0, -1, 0, marble);
+      slabRect(B, 13, 0, 12, 12, 3, 3, 0, 1, tile, tile2);
+      slabRect(B, -13, 0, 12, 12, 3, 3, 0, 1, tile, tile2);
+      // the island across the way: tiled, its middle two cells hold firm (the toaster sits there)
+      slabRect(B, 0, -17, 16, 6, 4, 2, 0, 1, tile2, tile, (x) => Math.abs(x) < 4);
+      // bridges: a baguette and a spatula (both breakable, both crumble)
+      slab(B, 2.2, 0.9, 8.2, 8, 0.02, -10, { color: '#d9a25e', tex: 'noise', texScale: 0, rough: 0.9, hp: 45 });
+      slab(B, 2.6, 0.25, 8.2, -9, 0.02, -10, { color: '#b2bec3', metal: 0.8, rough: 0.25, hp: 60 });
+      // back wall behind the counter (solid, with a window)
+      B.box(40, 16, 1, 0, 7, 6.5, { color: '#f6e7c8', tex: 'tiles', texScale: 1.5 });
+      // breakable groceries
+      for (const [x, z] of [[11, 3], [12.1, 3], [11.55, 2]]) B.box(1, 1, 1, x, 0.5, z, { color: '#ffffff', tex: 'noise', texScale: 0, brk: 10 }); // sugar cubes
+      B.box(1, 1, 1, 11.55, 1.5, 2.6, { color: '#ffffff', tex: 'noise', texScale: 0, brk: 10 });
+      B.box(3, 4.5, 1.2, -14, 2.25, 3.5, { color: '#e74c3c', brk: 45 }); // cereal box
+      B.box(2.4, 3.2, 1.2, -10.5, 1.6, 4, { color: '#f1c40f', brk: 35 });
+      for (let i = 0; i < 4; i++) B.cyl(1.3, 1.2, 0.25, 5, 0.125 + i * 0.25, -18, { color: '#ffffff', rough: 0.2, brk: 12 }); // plate stack
+      B.cyl(0.8, 0.8, 2.2, -16, 1.1, -2.5, { color: '#c8d6e5', opacity: 0.7, rough: 0.05, brk: 25 }); // glass jar
+      // toaster on the island (its slots are a launch pad)
+      B.box(3, 1.6, 2.2, 0, 0.8, -17, { color: '#d0d6dc', metal: 0.8, rough: 0.2 });
+      pad(B, 0, 1.6, -17);
+      // stovetop burners (look only; the sim heats them)
+      const burners = [[-4.5, -3], [4.5, -3], [-4.5, 3], [4.5, 3]];
+      const rings = [];
+      if (B.vis) {
+        B.box(13, 0.06, 10.5, 0, 0.03, 0, { color: '#1b1b1b', rough: 0.15, metal: 0.3, noPhys: true });
+        for (const [x, z] of burners) {
+          const m = B.cyl(1.7, 1.7, 0.1, x, 0.09, z, { color: '#333333', emissive: '#ff4a1a', ei: 0, rough: 0.4, noPhys: true }).mesh;
+          m.material = m.material.clone(); B.mats['burner' + x + z] = m.material; rings.push(m);
+        }
+        // cabinets, floor far below, window light
+        // cabinets: just the outer panels, so a hole in the counter shows the long drop
+        B.box(38, 14, 0.4, 0, -8.2, -5.8, { color: '#7a5a3a', tex: 'planks', noPhys: true, cast: false });
+        for (const s of [-1, 1]) B.box(0.4, 14, 12, s * 18.8, -8.2, 0, { color: '#7a5a3a', tex: 'planks', noPhys: true, cast: false });
+        for (const s of [-1, 1]) { B.box(16, 14, 0.4, 0, -8.2, -17 + s * 2.8, { color: '#5f7f9a', tex: 'planks', noPhys: true, cast: false }); B.box(0.4, 14, 6, s * 7.8, -8.2, -17, { color: '#5f7f9a', tex: 'planks', noPhys: true, cast: false }); }
+        B.box(300, 1, 300, 0, -17, 0, { color: '#d9c7a7', tex: 'checker', rep: [60, 60], noPhys: true, cast: false });
+        B.box(12, 6, 0.2, 0, 8, 5.95, { color: '#cfeeff', emissive: '#bfe6ff', ei: 1.1, noPhys: true });
+        B.box(40, 4, 4, 0, 14, 4.5, { color: '#8a6a4a', tex: 'planks', noPhys: true }); // upper cabinets
+      }
+      // the rolling pin: rolls the length of the counter now and then — jump it!
+      const PIN_R = 0.55;
+      const pin = B.cyl(PIN_R, PIN_R, 12, 0, PIN_R, 0, { kin: true, rx: PI / 2, color: '#d7a86e', tex: 'planks', texScale: 0, ud: { hazard: 14 }, seg: 14 });
+      let px = -30 * S, dir = 1, rolling = 0, nextRoll = 18, heat = [0, 0, 0, 0], hot = [0, 0, 0, 0], nextHeat = 9, nextToast = 12;
+      const q = new THREE.Quaternion(), qa = new THREE.Quaternion(), X = new THREE.Vector3(1, 0, 0), Z = new THREE.Vector3(0, 0, 1);
+      const placePin = (dt) => {
+        qa.setFromAxisAngle(X, PI / 2); q.setFromAxisAngle(Z, -px / PIN_R).multiply(qa);
+        if (pin.body) { if (dt) driveKinematic(pin.body, px, PIN_R, 0, q.x, q.y, q.z, q.w, dt); else { pin.body.position.set(px, PIN_R, 0); pin.body.quaternion.set(q.x, q.y, q.z, q.w); } }
+        if (pin.mesh) { pin.mesh.position.set(px, PIN_R, 0); pin.mesh.quaternion.copy(q); }
+      };
+      placePin(0);
+      const inst = {
+        spawns: ring(8, 3.4, 0.1, 0.3),
+        hills: [[0, 0, 0, 2.6], [13, 0, 0, 2.6], [-13, 0, 0, 2.6], [-4, 0, -17, 2.2]],
+        cps: [[13, 0, 0, 2.6], [5, 0, -17, 2.4], [-13, 0, 0, 2.6], [-5, 0, -17, 2.4]],
+        objects: [['fish', 2, 0.6, 2], ['banana', -2, 0.3, -2], ['banana', 14, 0.3, -3], ['duck', -12, 0.6, -3], ['bowling', 9, 0.6, -2], ['beach', -8, 0.8, 2],
+          ['tnt', 15, 0.6, 3], ['tnt', -15, 0.6, -4], ['anvil', 6, 0.6, -18], ['crate', -4, 0.6, -18], ['toast', 1, 2.4, -17]],
+        center: [0, 0], bound: 70, cause: 'fall', killY: () => -10, pads: [[0, 1.6, -17, 17, 3]],
+        danger(x, y, z) {
+          // jump the rolling pin as it arrives
+          if (rolling && Math.abs(z) < 9 * S && y < 2.2 && Math.sign(x - px) === dir && Math.abs(x - px) < 1.9) return { jump: true };
+          // step off a burner that is warming up
+          for (let i = 0; i < 4; i++) if (hot[i] > 0.15) { const bx = burners[i][0] * S, bz = burners[i][1] * S, d = Math.hypot(x - bx, z - bz); if (d < 1.7 * S + 0.6) return [x + (x - bx) / (d || 1) * 4, z + (z - bz) / (d || 1) * 4]; }
+          return null;
+        },
+        update(dt, t, sim) {
+          // rolling pin
+          if (!rolling && t > nextRoll) { rolling = 1; sim.announce('🥖 ROLLING PIN!', 'Jump over it!'); }
+          if (rolling) {
+            px += dir * 11 * dt;
+            if (Math.abs(px) > 30 * S) { px = dir * 30 * S; dir = -dir; rolling = 0; nextRoll = t + 14 + sim.rng() * 8; }
+            // flattens groceries in its way
+            for (const e of sim.brk) if (!e.dead && !e.floor && Math.abs(e.x - px) < e.he[0] + PIN_R && Math.abs(e.z) < 9 * S && e.y - e.he[1] < 0.6) sim.breakPiece(e);
+          }
+          placePin(dt);
+          // burners: one at a time warms up (glows) then goes red hot and pops anyone on it into the air
+          if (t > nextHeat) { nextHeat = t + 6 + sim.rng() * 4; const i = Math.floor(sim.rng() * 4); if (!heat[i]) heat[i] = 0.01; }
+          for (let i = 0; i < 4; i++) {
+            if (heat[i] <= 0) continue;
+            heat[i] += dt; hot[i] = heat[i] < 2 ? heat[i] / 2 * 0.5 : heat[i] < 6 ? 1 : 0;
+            if (heat[i] > 6) { heat[i] = 0; hot[i] = 0; }
+            if (hot[i] < 1) continue;
+            const [bx, bz] = burners[i], x = bx * S, z = bz * S;
+            for (const a of sim.actors) {
+              if (a.state !== 'stand' || !a.grounded) continue;
+              const p = a.ctrl.position;
+              if (Math.hypot(p.x - x, p.z - z) < 1.7 * S && p.y < 1.6) { sim.knock(a, (sim.rng() - 0.5) * 6, 15, (sim.rng() - 0.5) * 6, null, 1.4, true); a.fire = 1.5; sim.fx('boom', p.x, 0.2, p.z, 1.2, 1); }
+            }
+            for (const ob of sim.objs) { const p = ob.body.position; if (!ob.heldBy && Math.hypot(p.x - x, p.z - z) < 1.7 * S && p.y < 1.2 && ob.body.velocity.y < 1) { ob.body.velocity.y = 9; ob.body.wakeUp(); } }
+          }
+          // the toaster pops out toast
+          if (t > nextToast) {
+            nextToast = t + 9 + sim.rng() * 6;
+            if (sim.objs.filter(o => o.type === 'toast').length < 6) for (const s of [-0.5, 0.5]) sim.spawnObj('toast', s * S, 2, -17 * S, (sim.rng() - 0.5) * 6, 11 + sim.rng() * 3, (sim.rng() - 0.5) * 6, { life: 30 });
+            sim.fx('pad', 0, 1.8, -17 * S);
+          }
+        },
+        state: () => [px, ...hot],
+        apply(s) { px = s[0]; for (let i = 0; i < 4; i++) hot[i] = s[1 + i]; placePin(0); },
+        frame(dt, t, view) {
+          rings.forEach((m, i) => {
+            m.material.emissiveIntensity = hot[i] >= 1 ? 2.2 + Math.sin(t * 20) * 0.3 : hot[i] * 2;
+            if (hot[i] >= 1 && Math.random() < 0.4) { const [bx, bz] = burners[i]; view.fx.smoke(bx * S + (Math.random() - 0.5) * 3, 0.3, bz * S + (Math.random() - 0.5) * 3, 0.5, '#ffffff', 1.2, [0, 2.5, 0]); }
+          });
+          view.fx.ambientDust(t);
+        },
+      };
+      return inst;
     },
   },
 };

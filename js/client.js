@@ -69,6 +69,7 @@ function makeObjMesh(type) {
     case 'meteor': mk(new THREE.IcosahedronGeometry(0.75, 0), M('#5b4636', { e: '#ff4400', ei: 0.6 }), 0, 0, 0, g); g.userData.trail = '#ffb040'; break;
     case 'cannonball': mk(new THREE.SphereGeometry(0.3, 14, 10), M('#222', { m: 0.6, r: 0.4 }), 0, 0, 0, g); break;
     case 'rubble': { const t = makeTex('rock'); const m = mk(new THREE.DodecahedronGeometry(0.34, 0), new THREE.MeshStandardMaterial({ color: '#8d8277', map: t, roughness: 0.95, flatShading: true }), 0, 0, 0, g); m.scale.set(1, 0.75, 0.9); break; }
+    case 'toast': { mk(new THREE.BoxGeometry(0.85, 0.85, 0.2), M('#c98a45', { r: 0.9 }), 0, 0, 0, g); mk(new THREE.BoxGeometry(0.72, 0.72, 0.21), M('#f2d49b', { r: 0.95 }), 0, -0.03, 0, g); break; }
     case 'duck': { mk(new THREE.BoxGeometry(0.5, 0.38, 0.6), M('#ffd700', { r: 0.3 }), 0, -0.08, 0, g); mk(new THREE.BoxGeometry(0.3, 0.3, 0.3), M('#ffd700', { r: 0.3 }), 0, 0.22, 0.17, g); mk(new THREE.BoxGeometry(0.16, 0.06, 0.14), M('#ff8c1a'), 0, 0.18, 0.38, g); for (const s of [-1, 1]) mk(new THREE.BoxGeometry(0.04, 0.06, 0.02), M('#111'), 0.08 * s, 0.27, 0.33, g); break; }
     default: mk(new THREE.BoxGeometry(0.5, 0.5, 0.5), M(d?.color || '#888'), 0, 0, 0, g);
   }
@@ -498,6 +499,14 @@ export class Client {
         sfx.play('hit', P(1), Math.min(1.2, 0.5 + m * 0.3));
         if (m > 1.4 && Math.random() < 0.6) this.text(HIT_WORDS[Math.floor(Math.random() * HIT_WORDS.length)], e[1], e[2] + 0.5, e[3]);
         if (this.near(e[1], e[2], e[3], 8)) this.shake = Math.max(this.shake, Math.min(0.5, m * 0.15));
+        break;
+      }
+      case 'slam': { // a body slamming into a wall or the floor at speed
+        const k = e[4];
+        fx.dust(e[1], e[2] - 0.3, e[3], 4 + Math.round(k * 4), 0.6 + k * 0.4); fx.chunks(e[1], e[2], e[3], 3 + Math.round(k * 3), ['#8d8277', '#bba98f'], 3 + k * 2, 0.1, 0.8);
+        sfx.play('bonk', P(1), 0.35 + k * 0.3);
+        if (this.near(e[1], e[2], e[3], 9)) this.shake = Math.max(this.shake, 0.08 + k * 0.1);
+        if (k > 1.2 && Math.random() < 0.5) this.text(['THUD!', 'OOF!', 'SPLAT!'][Math.floor(Math.random() * 3)], e[1], e[2] + 0.7, e[3]);
         break;
       }
       case 'bump': fx.puff(e[1], e[2], e[3], 4, '#ffffff', 0.2, 2, 0.3, 0.2, 0.6); sfx.play('bonk', P(1), 0.4); break;

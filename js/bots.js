@@ -121,6 +121,10 @@ export function botThink(sim, a, dt) {
     const cr = sim.crumbleAt(p.x, p.z);
     if (cr) { const q = sim.brkPos(cr), dx = p.x - q[0], dz = p.z - q[2]; goal = [c[0] * 0.7 + (p.x + dx) * 0.3, c[1] * 0.7 + (p.z + dz) * 0.3]; chase = false; }
   }
+  // map-specific dangers (a low bridge coming, a hot burner, a rolling pin): the map says where to go, or to jump
+  const dg = sim.map.danger && R() < L.edge ? sim.map.danger(p.x, p.y, p.z, sim) : null;
+  if (dg && dg.jump) { if (a.grounded && R() < 0.5) press(ai, B.JUMP, 0.12); }
+  else if (dg) { goal = dg; chase = false; }
 
   if (a.holding) {
     // ---- holding: line up a throw, with imperfect aim and charge

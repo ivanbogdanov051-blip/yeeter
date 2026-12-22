@@ -49,6 +49,20 @@ export function makeTex(kind) {
     g.fillStyle = '#e6e6e6'; g.fillRect(0, 0, S, S);
     for (let i = 0; i < 400; i++) { g.fillStyle = `rgba(0,${60 + Math.random() * 80},0,0.12)`; g.fillRect(Math.random() * S, Math.random() * S, 2, 5); }
   } else if (kind === 'sand') { noise(25); }
+  else if (kind === 'windows') {
+    // night-time office windows: mostly dark, some lit (used as an emissive map, so lit ones glow)
+    g.fillStyle = '#141414'; g.fillRect(0, 0, S, S);
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 4; x++) {
+      const r = Math.random();
+      g.fillStyle = r < 0.45 ? '#ffd98a' : r < 0.55 ? '#9fd8ff' : '#262626';
+      g.fillRect(x * 32 + 6, y * 16 + 4, 20, 9);
+    }
+  } else if (kind === 'tiles') {
+    // kitchen tiles: white squares with grout lines
+    g.fillStyle = '#bdbdbd'; g.fillRect(0, 0, S, S);
+    for (let y = 0; y < 4; y++) for (let x = 0; x < 4; x++) { g.fillStyle = '#f4f4f4'; g.fillRect(x * 32 + 1.5, y * 32 + 1.5, 29, 29); }
+    noise(8);
+  }
   const t = new THREE.CanvasTexture(c);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
   t.colorSpace = THREE.SRGBColorSpace;
@@ -80,7 +94,7 @@ export class Builder {
       const base = makeTex(o.tex);
       if (o.rep) { const t = base.clone(); t.needsUpdate = true; t.repeat.set(o.rep[0], o.rep[1]); this.tex.push(t); p.map = t; } else p.map = base;
     }
-    if (o.emissive) { p.emissive = new THREE.Color(o.emissive); p.emissiveIntensity = o.ei ?? 1; if (o.tex === 'lava') p.emissiveMap = p.map; }
+    if (o.emissive) { p.emissive = new THREE.Color(o.emissive); p.emissiveIntensity = o.ei ?? 1; if (o.tex === 'lava' || o.tex === 'windows') p.emissiveMap = p.map; }
     if (o.opacity != null) { p.transparent = true; p.opacity = o.opacity; p.depthWrite = o.opacity > 0.9; }
     if (o.side) p.side = THREE.DoubleSide;
     if (o.flat) p.flatShading = true;

@@ -227,7 +227,7 @@ export class Sim {
     let mx = frozen ? 0 : inp.mx, mz = frozen ? 0 : inp.mz;
     const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
     const charging = !!a.chg;
-    const spd = RUN * this.spdMul * (1 + 0.07 * this.up(a, 'spd')) * (a.holding ? 0.85 : 1) * (charging ? 0.6 : 1);
+    const spd = RUN * this.spdMul * (1 + 0.07 * this.up(a, 'spd')) * this.carryMul(a) * (charging ? 0.6 : 1);
     const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
     if (a.dashT > 0) {
       a.dashT -= dt;
@@ -286,7 +286,7 @@ export class Sim {
     a.knockT -= dt;
     if (a.grounded) { a.coyote = 0.12; a.jumps = 1; a.airT = 0; } else { a.coyote -= dt; a.airT += dt; }
     if (!frozen && (inp.pressed & B.JUMP)) {
-      const jv = JUMP * (1 + 0.08 * this.up(a, 'jmp')) * (this.spdMul > 1 ? 1.12 : 1);
+      const jv = JUMP * (1 + 0.08 * this.up(a, 'jmp')) * (this.spdMul > 1 ? 1.12 : 1) * (1 - this.carryMass(a) / 700);
       let wall;
       if (a.grounded || a.coyote > 0) {
         v.y = jv + Math.max(0, a.gVel.y); a.coyote = 0; a.grounded = false; a.slideT = 0;
@@ -422,6 +422,16 @@ export class Sim {
     a.holding = { kind: 'o', o: ob };
     const p = ob.body.position; this.fx('grab', p.x, p.y, p.z);
   }
+  // how heavy is what you're carrying (kg): a person is ~70, more if they bought Heavyweight
+  carryMass(a) {
+    const h = a.holding; if (!h) return 0;
+    return h.kind === 'p' ? 70 * (1 + 0.08 * this.up(h.a, 'wt')) : OBJ[h.o.type].mass;
+  }
+  // carrying slows you down by weight; Strength helps
+  carryMul(a) {
+    const m = this.carryMass(a); if (!m) return 1;
+    return clamp(1 - m / 380 * (1 - 0.1 * this.up(a, 'str')), 0.7, 0.99);
+  }
   updateHold(a, dt) {
     const h = a.holding;
     if (a.state !== 'stand') { this.release(a, 0, true); return; }
@@ -448,7 +458,12 @@ export class Sim {
       const hug = this.has(a, 'bearhug') ? 1.6 : 1, g = this.up(a, 'grip');
       o.heldT += dt;
       o.escape = Math.max(0, o.escape - dt * 1.2);
-      if (o.input.pressed & B.JUMP) { o.escape++; this.fx('struggle', p.x, p.y, p.z); }
+      if (o.input.pressed & B.JUMP) {
+        o.escape++; this.fx('struggle', p.x, p.y, p.z);
+        // a thrashing captive throws their carrier off balance
+        const k = 1.6 * (1 - 0.1 * this.up(a, 'str'));
+        cv.x += (this.rng() - 0.5) * 2 * k; cv.z += (this.rng() - 0.5) * 2 * k;
+      }
       if (o.escape >= (12 + 3 * g) * hug || o.heldT > (7 + 0.8 * g) * hug) {
         this.release(a, 0, true, true); this.fx('escape', p.x, p.y, p.z);
       }
@@ -482,7 +497,7 @@ export class Sim {
         if (yeet > 1) o.fire = 2.5;
         const p = o.parts[1].position; this.fx('throw', p.x, p.y, p.z, charge, a.id, swing > 1 ? 1 : 0);
       } else o.stun = escaped ? 0.2 : 0.6;
-      o.ragT = 0;
+      o.ragT = 0; o.lastSp = null;
     } else {
       const ob = h.o; ob.heldBy = null;
       ob.body.collisionFilterGroup = G.OBJ; ob.body.collisionFilterMask = OBJ_MASK;
@@ -492,6 +507,11 @@ export class Sim {
       ob.body.wakeUp();
       ob.thrower = a.id; ob.thrownT = this.t;
       if (!gentle) { ob.armed = true; const p = ob.body.position; this.fx('throw', p.x, p.y, p.z, charge, a.id, 0); }
+    }
+    if (!gentle && a.state === 'stand') {
+      const m = h.kind === 'p' ? 70 : OBJ[h.o.type].mass, v = h.kind === 'p' ? pw : pw * clamp(Math.sqrt(12 / m), 0.35, 1.4);
+      const r = Math.min(3.5, m * v / (70 + m) * 0.25) * (1 - 0.06 * this.up(a, 'wt'));
+      a.ctrl.velocity.x -= dx * r; a.ctrl.velocity.z -= dz * r;
     }
   }
 
@@ -690,7 +710,7 @@ export class Sim {
     o.parts[1].angularVelocity.set((this.rng() - 0.5) * 6, (this.rng() - 0.5) * 4, (this.rng() - 0.5) * 6);
     setGroup(o.parts, G.PART, PART_MASK);
     this.setCtrl(o, false); this.setRag(o, true);
-    o.state = 'rag'; o.stun = stun; o.ragT = 0; o.escape = 0; o.blend = 0;
+    o.state = 'rag'; o.stun = stun; o.ragT = 0; o.escape = 0; o.blend = 0; o.lastSp = null;
   }
   updateRag(o, dt) {
     o.ragT += dt;
@@ -699,6 +719,14 @@ export class Sim {
       return;
     }
     if (o.cannon) this.cannonCheck(o);
+    {
+      const v = o.parts[1].velocity, sp = v.length();
+      if (o.lastSp != null && o.lastSp - sp > 13 && o.ragT > 0.15) {
+        const p = o.parts[1].position; o.stun = Math.max(o.stun, 0.5 + (o.lastSp - sp) * 0.05);
+        this.fx('slam', p.x, p.y, p.z, Math.min(2, (o.lastSp - sp) / 12));
+      }
+      o.lastSp = sp;
+    }
     const kip = this.has(o, 'kipup');
     if (o.input.pressed & B.JUMP) o.stun -= kip ? 0.4 : 0.22;
     o.stun -= dt * (1 + 0.1 * this.up(o, 'bal')) * (kip ? 1.7 : 1);
@@ -883,7 +911,8 @@ export class Sim {
       ob.age += dt;
       if (ob.fuse > 0) { ob.fuse -= dt; if (ob.fuse <= 0) { this.explodeObj(ob); continue; } }
       if (ob.life && ob.age > ob.life) { this.removeObj(ob); continue; }
-      const p = ob.body.position;
+      const p = ob.body.position, w = this.wind, om = OBJ[ob.type].mass;
+      if (w && (w.x || w.z) && om < 10 && !ob.heldBy) { const k = 1.6 / Math.sqrt(om) * dt; ob.body.velocity.x += w.x * k; ob.body.velocity.z += w.z * k; if (Math.abs(w.x) + Math.abs(w.z) > 0.5) ob.body.wakeUp(); }
       if (p.y < ky - 2 || Math.hypot(p.x - c[0], p.z - c[1]) > bound) {
         if (ob.type === 'lavabomb' || ob.type === 'meteor') { this.removeObj(ob); continue; }
         if (p.y < ky + 1 && this.map.cause !== 'fall' && this.map.cause !== 'space') this.fx(this.map.cause === 'lava' ? 'sizzle' : 'splash', p.x, ky, p.z, 0.6);
@@ -1389,6 +1418,14 @@ export class Sim {
       if (a.hang && a.state === 'stand' && Math.hypot(a.ctrl.position.x - p[0], a.ctrl.position.z - p[2]) < e.r + 1.4) { a.hang = null; a.cd.hang = 0.4; }
     }
     for (const j of e.above) { j.below = j.below.filter(x => x !== e); if (!j.below.length && !j.dead) this.collapseQ.push([j, this.t + 0.12 + this.rng() * 0.1]); }
+    if (!e.floor) for (const a of this.actors) {
+      if (a.state !== 'stand' || a.prot > 0) continue;
+      const q = a.ctrl.position, dx = q.x - p[0], dz = q.z - p[2], d = Math.hypot(dx, dz), reach = Math.max(e.he[0], e.he[2]) + 0.9;
+      if (d > reach || q.y > p[1] + e.he[1] + 1) continue;
+      const under = q.y < p[1] - e.he[1] + 0.3 && d < reach - 0.4, big = e.vol > 2.5;
+      const f = (1 - d / reach) * (big ? 9 : 5) + 2;
+      this.knock(a, dx / (d || 1) * f, under ? 2 : 3, dz / (d || 1) * f, null, 1.2, under && big);
+    }
   }
 
   // ---------------------------------------------------------------- the map falls apart

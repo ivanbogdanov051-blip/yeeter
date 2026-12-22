@@ -81,6 +81,7 @@ export const OBJ = {
   meteor: { id: 11, shape: 'sphere', r: 0.75, mass: 50, color: '#5b4636', explode: 3, knockV: 99, k: 0 },
   cannonball: { id: 12, shape: 'sphere', r: 0.3, mass: 45, color: '#222222', knockV: 2.5, k: 1.1 },
   rubble: { id: 14, shape: 'box', size: [0.6, 0.45, 0.55], mass: 9, color: '#8d8277', knockV: 5, k: 0.9 },
+  toast: { id: 15, shape: 'box', size: [0.85, 0.85, 0.2], mass: 3, color: '#d9a25e', knockV: 3, k: 1.5 },
   duck: { id: 13, shape: 'box', size: [0.5, 0.55, 0.6], mass: 3, color: '#ffd700', knockV: 3, k: 1.6, squeak: 1 },
 };
 export const OBJ_BY_ID = {};
