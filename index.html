@@ -75,6 +75,7 @@
         <p><kbd>LMB</kbd> hold to grab</p>
         <p><kbd>RMB</kbd> hold &amp; release to throw / push</p>
         <p><kbd>C</kbd> slide tackle while running</p>
+        <p>Shop moves: <kbd>G</kbd> hook · <kbd>X</kbd> uppercut · <kbd>Z</kbd> blink · <kbd>T</kbd> TNT</p>
         <p><kbd>V</kbd> first / third person · <kbd>Tab</kbd> menu</p></div>
       <div><h3>Climbing</h3>
         <p>Jump at a ledge and hold <kbd>LMB</kbd> to hang on</p>
@@ -85,7 +86,8 @@
         <p>Nobody gets hurt. Throw people off the map instead.</p>
         <p>Grabbed? Mash <kbd>Space</kbd> fast and don't stop.</p>
         <p>Earn cash by placing well. Beating stronger players pays much more.</p>
-        <p>Spend it on upgrades between rounds.</p></div>
+        <p>Spend it on upgrades between rounds.</p>
+        <p>Walls, crates, railings and rocks break. Smash cover with throws and explosions.</p></div>
     </div>
     <button class="btn" data-close>Let's go</button>
   </div>
@@ -98,7 +100,8 @@
     <div id="autoT" class="auto"></div>
     <div class="host-ctl">
       <span id="botCtl"><button id="bBotMinus" class="btn tiny ghost">− bot</button><button id="bBotPlus" class="btn tiny ghost">+ bot</button>
-        <select id="botLvl" title="Bot difficulty"><option value="easy">Bots: Easy</option><option value="normal">Bots: Normal</option><option value="hard">Bots: Hard</option></select></span>
+        <select id="botLvl" title="Bot difficulty"><option value="easy">Bots: Easy</option><option value="normal">Bots: Normal</option><option value="hard">Bots: Hard</option></select>
+        <select id="chaosSel" title="Random chaos events during rounds"><option value="1">Chaos events: On</option><option value="0">Chaos events: Off</option></select></span>
       <button id="bStart" class="btn">▶ Start round</button>
     </div>
     <button id="bClose" class="btn tiny ghost close">✕ Play around</button>
@@ -107,7 +110,7 @@
   <div class="panel-body">
     <section id="tVote" class="tab on">
       <h3>Map</h3><div id="maps" class="cards"></div><p id="mapDesc" class="desc"></p>
-      <h3>Mode</h3><div id="modes" class="cards"></div><p id="modeDesc" class="desc"></p>
+      <h3>Mode <span id="modePick"></span></h3><div id="modes" class="cards"></div><p id="modeDesc" class="desc"></p>
     </section>
     <section id="tShop" class="tab">
       <div class="wallet"><b id="money">$0</b> <span id="powerLbl"></span></div>
@@ -120,7 +123,7 @@
 
 <!-- HUD -->
 <div id="hud" class="hidden">
-  <div id="topbar"><span id="modeLbl"></span><span id="timer"></span><span id="info"></span></div>
+  <div id="topbar"><span id="modeLbl"></span><span id="timer"></span><span id="info"></span><span id="ev"></span></div>
   <div id="board"></div>
   <div id="feed"></div>
   <div id="cross"><i></i></div>
@@ -149,6 +152,10 @@
     <button data-b="DASH" class="tb sp" data-move="dash">💨</button>
     <button data-b="KICK" class="tb sp" data-move="kick">🦶</button>
     <button data-b="CLAP" class="tb sp" data-move="clap">👏</button>
+    <button data-b="HOOK" class="tb sp" data-move="hook">🪝</button>
+    <button data-b="UPPER" class="tb sp" data-move="upper">🥊</button>
+    <button data-b="BLINK" class="tb sp" data-move="blink">✨</button>
+    <button data-b="TNT" class="tb sp" data-move="pockettnt">🧨</button>
     <button data-b="POUND" class="tb slide" title="Slide / ground pound">⤓</button>
   </div>
   <button id="tview" class="tb mini">👁</button>

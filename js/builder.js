@@ -63,6 +63,7 @@ export class Builder {
     this.root = scene ? new THREE.Group() : null;
     if (scene) scene.add(this.root);
     this.mats = {}; this.bodies = []; this.geos = []; this.tex = []; this.solids = [];
+    this.brk = []; // breakable pieces, registered in the same order on host & clients
     this.s = 1; // horizontal map scale: x/z positions and footprints grow, heights stay (so jumps still work)
   }
   // scale a tilt angle around a horizontal axis: keeps the rise, stretches the run
@@ -105,7 +106,7 @@ export class Builder {
   body(shape, o, x, y, z) {
     if (o.comp) {
       const q = new CANNON.Quaternion().setFromEuler(o.rx || 0, o.ry || 0, o.rz || 0);
-      o.comp.body.addShape(shape, new CANNON.Vec3(x, y, z), q);
+      o.comp.body.addShape(shape, new CANNON.Vec3(x, y, z), q); this._shape = shape;
       if (o.pmat) o.comp.body.material = o.pmat === 'ice' ? this.world.mats.ice : this.world.mats.ground;
       return o.comp.body;
     }
@@ -114,7 +115,7 @@ export class Builder {
       material: o.pmat === 'ice' ? this.world.mats.ice : this.world.mats.ground,
       collisionFilterGroup: G.STATIC, collisionFilterMask: -1,
     });
-    b.addShape(shape);
+    b.addShape(shape); this._shape = shape;
     b.position.set(x, y, z);
     b.quaternion.setFromEuler(o.rx || 0, o.ry || 0, o.rz || 0);
     b.ud = { kind: 'static', ...(o.ud || {}) };
@@ -136,7 +137,7 @@ export class Builder {
       mesh = this.mesh(new THREE.BoxGeometry(w, h, d), o, x, y, z);
     }
     if (this.phys && !o.noPhys) body = this.body(new CANNON.Box(new CANNON.Vec3(w / 2, h / 2, d / 2)), o, x, y, z);
-    return { mesh, body };
+    return this.done({ mesh, body, shape: body ? this._shape : null, comp: o.comp || null }, o, x, y, z, Math.hypot(w, h, d) / 2, w * h * d, [w / 2, h / 2, d / 2]);
   }
   cyl(rt, rb, h, x, y, z, o = {}) {
     let mesh = null, body = null;
@@ -150,14 +151,28 @@ export class Builder {
     const seg = o.seg || 16;
     if (this.vis && !o.noVis) mesh = this.mesh(new THREE.CylinderGeometry(rt, rb, h, o.vseg || seg * 2, 1, !!o.open), o, x, y, z);
     if (this.phys && !o.noPhys) body = this.body(new CANNON.Cylinder(rt, rb, h, seg), o, x, y, z);
-    return { mesh, body };
+    return this.done({ mesh, body, shape: body ? this._shape : null, comp: o.comp || null }, o, x, y, z, Math.hypot(Math.max(rt, rb), h / 2), 3 * Math.max(rt, rb) ** 2 * h, [Math.max(rt, rb), h / 2, Math.max(rt, rb)]);
   }
   sphere(r, x, y, z, o = {}) {
     let mesh = null, body = null;
     if (this.s !== 1) { x *= this.s; z *= this.s; }
     if (this.vis && !o.noVis) mesh = this.mesh(o.ico ? new THREE.IcosahedronGeometry(r, o.ico) : new THREE.SphereGeometry(r, 20, 14), o, x, y, z);
     if (this.phys && !o.noPhys) body = this.body(new CANNON.Sphere(r), o, x, y, z);
-    return { mesh, body };
+    return this.done({ mesh, body, shape: body ? this._shape : null, comp: o.comp || null }, o, x, y, z, r, 4 * r * r * r, [r, r, r]);
+  }
+  done(res, o, x, y, z, r, vol, he) {
+    if (o.brk) this.brkAdd(o.brk, [res], { x, y, z, r, vol, he, color: o.color, comp: o.comp });
+    return res;
+  }
+  // one breakable piece made of several parts (e.g. a snowman). x/y/z are world coords, or rig-local for comp parts
+  brkAdd(hp, parts, info) {
+    const e = { i: this.brk.length, hp, hp0: hp, meshes: [], bodies: [], shapes: [], dead: false, x: info.x, y: info.y, z: info.z, r: info.r || 1, vol: info.vol || 1, he: info.he || [info.r || 1, info.r || 1, info.r || 1], color: info.color || '#888', comp: info.comp || null, above: [], below: [] };
+    for (const p of parts) {
+      if (p.mesh) e.meshes.push(p.mesh);
+      if (p.body) { if (p.comp) e.shapes.push({ body: p.body, shape: p.shape }); else e.bodies.push(p.body); }
+    }
+    this.brk.push(e);
+    return e;
   }
   compound(o = {}) {
     const c = { body: null, group: null };

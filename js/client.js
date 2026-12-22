@@ -68,6 +68,7 @@ function makeObjMesh(type) {
     case 'lavabomb': mk(new THREE.IcosahedronGeometry(0.5, 0), M('#ff5a1f', { e: '#ff3300', ei: 1.4 }), 0, 0, 0, g); g.userData.trail = '#ff8a2a'; break;
     case 'meteor': mk(new THREE.IcosahedronGeometry(0.75, 0), M('#5b4636', { e: '#ff4400', ei: 0.6 }), 0, 0, 0, g); g.userData.trail = '#ffb040'; break;
     case 'cannonball': mk(new THREE.SphereGeometry(0.3, 14, 10), M('#222', { m: 0.6, r: 0.4 }), 0, 0, 0, g); break;
+    case 'rubble': { const t = makeTex('rock'); const m = mk(new THREE.DodecahedronGeometry(0.34, 0), new THREE.MeshStandardMaterial({ color: '#8d8277', map: t, roughness: 0.95, flatShading: true }), 0, 0, 0, g); m.scale.set(1, 0.75, 0.9); break; }
     case 'duck': { mk(new THREE.BoxGeometry(0.5, 0.38, 0.6), M('#ffd700', { r: 0.3 }), 0, -0.08, 0, g); mk(new THREE.BoxGeometry(0.3, 0.3, 0.3), M('#ffd700', { r: 0.3 }), 0, 0.22, 0.17, g); mk(new THREE.BoxGeometry(0.16, 0.06, 0.14), M('#ff8c1a'), 0, 0.18, 0.38, g); for (const s of [-1, 1]) mk(new THREE.BoxGeometry(0.04, 0.06, 0.02), M('#111'), 0.08 * s, 0.27, 0.33, g); break; }
     default: mk(new THREE.BoxGeometry(0.5, 0.5, 0.5), M(d?.color || '#888'), 0, 0, 0, g);
   }
@@ -89,7 +90,7 @@ export class Client {
     this.snaps = []; this.fxq = []; this.off = null; this.delay = app.remote ? 0.11 : 0.025;
     this.myId = -1; this.players = new Map(); this.lobby = null; this.hud = null;
     this.camT = new THREE.Vector3(0, 2, 0); this.shake = 0; this.spectate = null;
-    this.fpB = 0; this.fpPos = new THREE.Vector3(); this.camDist = 6; this.canGrab = false;
+    this.fpB = 0; this.fpPos = new THREE.Vector3(); this.bobPh = 0; this.landDip = 0; this.fpGround = true; this.fpVy = 0; this.camDist = 6; this.canGrab = false;
     this.texts = []; this.vstate = new Map();
     this.lastSend = 0; this.lastInput = '';
     this.markers = [];
@@ -111,7 +112,7 @@ export class Client {
         break;
       case 'round': this.loadMap(m.map, m.mode, m.lobby); ui.round(m); break;
       case 'fx': for (const e of m.e) this.fxq.push([m.k, e]); break;
-      case 'hud': this.hud = m; ui.hudData(m, this); break;
+      case 'hud': this.hud = m; if (m.brk) for (const i of m.brk) this.breakVis(i); ui.hudData(m, this); break;
       case 'results': ui.results(m, this.myId); { const me = m.rows.find(r => r.id === this.myId); this.app.sfx.play(me && me.place === 1 ? 'win' : 'lose'); if (m.rows[0]) { const v = this.views.get(m.rows[0].id); if (v) { const p = v.meshes[1].position; this.fx.confetti(p.x, p.y + 1, p.z, 140); } } } break;
       case 'full': ui.toast('That room is full (8 players).'); this.app.leave?.(); break;
     }
@@ -173,6 +174,12 @@ export class Client {
     return v;
   }
   me() { return this.cur && this.cur.get(this.myId); }
+  breakVis(i) {
+    const e = this.B?.brk[i]; if (!e || e.dead) return false;
+    e.dead = true;
+    for (const m of e.meshes) { m.visible = false; const k = this.B.solids.indexOf(m); if (k >= 0) this.B.solids.splice(k, 1); }
+    return true;
+  }
   // ------------------------------------------------ per-frame
   frame(dt) {
     this.t += dt;
@@ -354,7 +361,16 @@ export class Client {
       tv4.set(P[6] + Math.sin(input.yaw) * 0.16, P[7] + 0.07, P[8] + Math.cos(input.yaw) * 0.16);
       if (this.fpPos.distanceTo(tv4) > 2) this.fpPos.copy(tv4);
       else { this.fpPos.x += (tv4.x - this.fpPos.x) * kx; this.fpPos.z += (tv4.z - this.fpPos.z) * kx; this.fpPos.y += (tv4.y - this.fpPos.y) * ky2; }
+      // subtle head bob while running, and a dip when you land
+      const hs = me.speed || 0, grounded = !!(me.flags & F.GROUND);
+      if (grounded && hs > 1.5) this.bobPh += dt * hs * 1.35; else this.bobPh += (Math.round(this.bobPh / Math.PI) * Math.PI - this.bobPh) * Math.min(1, dt * 8);
+      if (grounded && !this.fpGround && this.fpVy < -7) this.landDip = Math.min(0.22, -this.fpVy * 0.012);
+      this.fpGround = grounded; this.fpVy = this.vstate.get(this.myId)?.vel.y || 0;
+      this.landDip *= Math.exp(-dt * 7);
+      const bob = Math.abs(Math.sin(this.bobPh)) * 0.045 * Math.min(1, hs / 9);
+      this.fpPos.y += bob - this.landDip;
       cam.position.lerp(this.fpPos, this.fpB);
+      this.fpPos.y -= bob - this.landDip;
     }
     const near = this.fpB > 0.5 ? 0.04 : 0.1;
     if (cam.near !== near) { cam.near = near; cam.updateProjectionMatrix(); }
@@ -509,6 +525,31 @@ export class Client {
       case 'climb': fx.dust(e[1], e[2], e[3], 4, 0.6); sfx.play('jump', P(1), 0.7); break;
       case 'clutch': fx.sparks(e[1], e[2], e[3], 16, '#7bed9f', 4, 0.5, 0.18); this.text('CLUTCH!', e[1], e[2] + 0.8, e[3], 'hot'); if (e[4] === this.myId) { sfx.play('ding'); ui.pop('🧗 Clutch save!'); } break;
       case 'rebound': fx.ring(e[1], e[2] + 0.2, e[3], 2.5, '#7bed9f', 0.6); fx.sparks(e[1], e[2], e[3], 24, '#7bed9f', 6, 0.8, 0.2, 4); sfx.play('pad', P(1)); this.text('SECOND WIND!', e[1], e[2] + 1.2, e[3], 'hot'); if (e[4] === this.myId) ui.pop('🔁 Second Wind — back in the fight!', 'gold'); break;
+      case 'break': {
+        const [, i, x, y, z, r, col] = e;
+        this.breakVis(i);
+        const c2 = new THREE.Color(col).multiplyScalar(0.6).getStyle();
+        fx.chunks(x, y, z, Math.min(28, 8 + Math.round(r * 9)), [col, c2], 6 + r * 1.5, 0.16 + r * 0.06, 1.8);
+        fx.puff(x, y, z, 10, '#d9cfc2', r * 0.6, 2.2, 1.1, 0.5, 1.8, 0.5, 0.5);
+        sfx.play('crack', [x, y, z], 1); sfx.play('bonk', [x, y, z], 0.5);
+        if (this.near(x, y, z, 14)) this.shake = Math.max(this.shake, 0.25 + r * 0.08);
+        if (r > 0.9 && Math.random() < 0.6) this.text(['CRASH!', 'SMASH!', 'CRUNCH!'][Math.floor(Math.random() * 3)], x, y + 0.8, z, 'hot');
+        break;
+      }
+      case 'chip': fx.chunks(e[1], e[2], e[3], 4, [e[4]], 4, 0.12, 0.8); fx.dust(e[1], e[2], e[3], 2, 0.6); sfx.play('crack', P(1), 0.35); break;
+      case 'hook': {
+        const [, x1, y1, z1, x2, y2, z2, k] = e, n = 18;
+        for (let i = 0; i <= n; i++) { const t = i / n; fx.trail(x1 + (x2 - x1) * t, y1 + (y2 - y1) * t, z1 + (z2 - z1) * t, k === 2 ? '#bbbbbb' : '#e0b070', 0.16, 0.3 + t * 0.15); }
+        if (k !== 2) { fx.sparks(x2, y2, z2, 8, '#ffe0a0', 3, 0.3, 0.12); fx.ring(x2, y2, z2, 0.8, '#ffe0a0', 0.25); }
+        sfx.play('grab', [x1, y1, z1], 0.8); sfx.play('dash', [x1, y1, z1], 0.4);
+        if (k === 1) this.text('GET OVER HERE!', x2, y2 + 0.8, z2);
+        break;
+      }
+      case 'upper': fx.sparks(e[1], e[2], e[3], 18, '#ffe866', 7, 0.45, 0.2, -4); fx.ring(e[1], e[2], e[3], 1.2, '#ffffff', 0.3); sfx.play('kick', P(1)); sfx.play('bonk', P(1), 0.6); if (this.near(e[1], e[2], e[3], 10)) this.shake = Math.max(this.shake, 0.35); this.text('UPPERCUT!', e[1], e[2] + 0.9, e[3], 'hot'); break;
+      case 'whoosh': fx.puff(e[1], e[2], e[3], 4, '#ffffff', 0.2, 2, 0.3, 0.2, 0.6); sfx.play('dash', P(1), 0.4); break;
+      case 'blink': for (const o of [1, 4]) { fx.sparks(e[o], e[o + 1], e[o + 2], 22, '#c58bff', 4, 0.5, 0.18, 0); fx.ring(e[o], e[o + 1] - 0.6, e[o + 2], 1.3, '#c58bff', 0.35); } { const n = 10; for (let i = 0; i <= n; i++) { const t = i / n; fx.trail(e[1] + (e[4] - e[1]) * t, e[2] + (e[5] - e[2]) * t, e[3] + (e[6] - e[3]) * t, '#c58bff', 0.3, 0.35); } } sfx.play('pad', P(4), 0.7); break;
+      case 'skid': fx.dust(e[1], e[2], e[3], 2, 0.7); break;
+      case 'quake': sfx.play('rumble', null, 0.6); for (let i = 0; i < 6; i++) { const [x, y, z] = fx.around(10); fx.dust(x, this.camT.y - 0.9, z, 2, 1); } break;
       case 'slipoff': this.text('SLIP!', e[1], e[2] + 0.5, e[3]); break;
       case 'drop': fx.ring(e[1], e[2] + 0.1, e[3], 2.2, '#ff5e3a', 1.4, 0.9); fx.sparks(e[1], e[2] + 0.2, e[3], 12, '#ffd32a', 3, 0.8, 0.2, 2); sfx.play('whistle', P(1), 0.7); break;
     }

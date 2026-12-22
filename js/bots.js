@@ -41,6 +41,7 @@ export function botThink(sim, a, dt) {
     if (!ai.wasRag) { ai.wasRag = true; ai.clutch = R() < L.clutch; }
     // mash to escape / get up, at a human-ish rate
     if ((a.heldBy || a.stun > 0) && R() < L.mash) inp.b = B.JUMP;
+    if (a.heldBy && sim.has(a, 'blink') && a.cd.blink <= 0 && R() < 0.02) inp.b |= B.BLINK;
     if (ai.clutch && !a.heldBy) inp.b |= B.GRAB;
     ai.btn.length = 0; ai.recover = rr(0.6, 1.4); ai.near = 0;
     sim.setInput(a.id, inp); return;
@@ -175,11 +176,16 @@ export function botThink(sim, a, dt) {
         const r = R();
         if (r > aggro + 0.15) { /* hesitated / whiffed */ if (R() < 0.5) press(ai, B.ACT, 0.05); }
         else if (r < aggro * 0.55) press(ai, B.GRAB, 0.4);
+        else if (sim.has(a, 'upper') && a.cd.upper <= 0 && R() < 0.35) press(ai, B.UPPER, 0.05);
         else if (sim.has(a, 'clap') && R() < 0.3) press(ai, B.CLAP, rr(0.2, 0.8));
         else press(ai, B.ACT, rr(0.05, 0.7) * L.charge);
       } else if (dd < 7 && dd > 2.5 && R() < 0.012 * aggro) {
         if (sim.has(a, 'kick') && dd < 5.5) { ai.nextAct = ai.clock + 1.5; press(ai, B.KICK, rr(0.2, 0.8)); }
         else if (sim.has(a, 'dash')) { ai.nextAct = ai.clock + 0.8; press(ai, B.DASH, 0.05); }
+      } else if (dd > 5 && dd < 16 && R() < 0.01 * aggro && ((sim.has(a, 'hook') && a.cd.hook <= 0) || (sim.has(a, 'pockettnt') && a.cd.tnt <= 0))) {
+        ai.nextAct = ai.clock + 1.5;
+        if (sim.has(a, 'hook') && a.cd.hook <= 0 && (!sim.has(a, 'pockettnt') || R() < 0.5)) { inp.yaw = Math.atan2(q.x - p.x, q.z - p.z); a.yaw = inp.yaw; press(ai, B.HOOK, 0.05); }
+        else press(ai, B.TNT, 0.05);
       } else if (dd < 4.5 && dd > 2 && a.grounded && R() < 0.02 * aggro && Math.hypot(a.ctrl.velocity.x, a.ctrl.velocity.z) > 6) {
         ai.nextAct = ai.clock + 1.2; press(ai, B.POUND, 0.05); // slide tackle
       }

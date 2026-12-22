@@ -12,6 +12,7 @@ Matches are peer-to-peer (PeerJS), so the people you play with need to reach the
 - **Same Wi-Fi:** share the "Same Wi-Fi" address that `serve.js` prints.
 - **Anywhere:** upload the folder to any static host, such as GitHub Pages, Netlify Drop or Cloudflare Pages. No backend is needed.
 - Click **Host Online**, then send the room code or the copied invite link. Friends click **Join**.
+- The host picks the game mode (or Random) and can turn chaos events on or off. Everyone votes on the map.
 - Bots can be added or removed in the lobby panel (host only), with Easy, Normal or Hard difficulty.
 
 ## Controls
@@ -25,6 +26,7 @@ Matches are peer-to-peer (PeerJS), so the people you play with need to reach the
 | Hang on a ledge | jump at it, hold grab | hold ✊ |
 | Climb up / wall-jump | Space (while hanging / next to a wall in the air) | ⤒ |
 | Dash / Kick / Clap / Ground-pound | Shift / F / Q / C in the air (after buying) | buttons appear |
+| Grapple hook / Uppercut / Blink / Pocket TNT | G / X / Z / T (after buying) | buttons appear |
 | 1st / 3rd person | V | 👁 |
 | Shop & vote | Tab | ☰ |
 
@@ -32,5 +34,8 @@ Matches are peer-to-peer (PeerJS), so the people you play with need to reach the
 - Got thrown? Hold grab as you fly past an edge to catch it (a "clutch save").
 - Cyan pads launch you into the air, and supply drops fall from the sky during rounds.
 - Grabbed? Mash jump fast and keep going: escape progress drains if you stop.
-- The shop has 7 upgrades (Strength, Speed, Jump, Balance, Grip, Quick Hands, Heavyweight) and 13 moves, including Bear Hug, Human Cannonball, Glider, Kip-Up, Sticky Feet and Second Wind (one extra life per round).
+- The shop has 7 upgrades (Strength, Speed, Jump, Balance, Grip, Quick Hands, Heavyweight) and 18 moves, including Grapple Hook, Uppercut, Blink, Pocket TNT, Demolisher, Bear Hug, Human Cannonball, Glider and Second Wind (one extra life per round).
+- Maps can be smashed: brick walls, crates, rocks, ship railings and more break when hit by thrown players, heavy objects, explosions or slams. Their rubble can be picked up and thrown.
+- Chaos events hit about every 30 to 45 seconds: low gravity, hurricane, butter floor, hyper speed, airstrike or earthquake.
+- Momentum matters: sprinting into slower players knocks them back, big drops knock you over, and running throws go further.
 - Graphics: High adds bloom and sky reflections, Medium keeps reflections, and Low turns off shadows for phones.

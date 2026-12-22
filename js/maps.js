@@ -86,12 +86,15 @@ export const MAPS = {
       B.box(3, 0.3, 5.6, -10, 1.35, -3.6, { color: '#ff7f50', rx: 0.588 });
       B.box(4, 0.3, 4.4, 9, 0.55, 6, { color: '#ff5e7e', rx: -0.32 });
       for (const [x, z, c] of [[-14, 12, '#ff4757'], [14, 14, '#ffd32a'], [-3, 14, '#2ed573'], [14, -2, '#a55eea']])
-        B.cyl(0.6, 0.8, 4, x, 2, z, { color: c });
+        B.cyl(0.6, 0.8, 4, x, 2, z, { color: c, brk: 40 });
       B.sphere(1.2, -14, 1.2, 4, { color: '#ff9ff3' });
       // climbing wall: jump, hold grab on the edge, then jump again to climb
       B.box(6, 2.7, 1.2, 4, 1.35, -14, { color: '#70a1ff', tex: 'checker', texScale: 2 });
       B.box(3, 4.6, 3, 12, 2.3, -13, { color: '#ffd32a', tex: 'checker', texScale: 2 });
       pad(B, 8, 0, -8);
+      // brick wall: smash it
+      for (let row = 0; row < 3; row++) for (let i = 0; i < 4; i++)
+        B.box(1.5, 0.8, 0.6, 2.75 + i * 1.5, 0.4 + row * 0.8, 11, { color: (i + row) % 2 ? '#c0563b' : '#a94a33', tex: 'noise', texScale: 0, brk: 20 });
       return {
         spawns: ring(8, 5, 0.1), hills: [[0, 0, 0, 3.5]], cps: [[0, 0, 0, 3]],
         objects: [['crate', 4, 1, 2], ['crate', 4.2, 2, 2], ['crate', -4, 1, 3], ['tnt', 6, 1, -3], ['tnt', -6, 1, -4], ['beach', 0, 1, -6],
@@ -120,11 +123,11 @@ export const MAPS = {
         const a2 = a + PI / 3, x2 = Math.sin(a2) * 12.4, z2 = Math.cos(a2) * 12.4;
         B.cyl(1.7, 1.2, 1.6, x2, -0.2, z2, { ...rock2, seg: 8 }); stones.push([x2, 0.6, z2]);
       }
-      B.box(1.6, 1.2, 1.4, 4.5, 0.6, 3, { ...rock2, ry: 0.5 });
-      B.box(1.3, 1.0, 1.9, -5, 0.5, -2.5, { ...rock2, ry: 1.1 });
-      B.box(1.4, 1.5, 1.4, -2.5, 0.75, 5.8, { ...rock2, ry: 0.3 });
+      B.box(1.6, 1.2, 1.4, 4.5, 0.6, 3, { ...rock2, ry: 0.5, brk: 30 });
+      B.box(1.3, 1.0, 1.9, -5, 0.5, -2.5, { ...rock2, ry: 1.1, brk: 30 });
+      B.box(1.4, 1.5, 1.4, -2.5, 0.75, 5.8, { ...rock2, ry: 0.3, brk: 30 });
       // basalt columns to climb
-      for (const [x, z, h] of [[6.5, -6.5, 2.6], [-7.5, -1, 3.2], [1, 8, 2.4]]) B.box(1.3, h, 1.3, x, h / 2, z, { ...rock2, ry: x });
+      for (const [x, z, h] of [[6.5, -6.5, 2.6], [-7.5, -1, 3.2], [1, 8, 2.4]]) B.box(1.3, h, 1.3, x, h / 2, z, { ...rock2, ry: x, brk: 45 });
       pad(B, -6, 0, 4); pad(B, 6, 0, -2.5);
       const S = B.s;
       // scenery
@@ -190,7 +193,8 @@ export const MAPS = {
       B.cyl(0.8, 2.5, 6, 0, -2.5, -19, { ...white, rx: -PI / 2, seg: 12 });
       B.box(30, 0.5, 5.5, 0, -1.15, 2, { comp: c, color: '#dfe4ea', metal: 0.4, rough: 0.35 });
       B.box(11, 0.35, 3, 0, -1.9, -19.5, { comp: c, color: '#dfe4ea', metal: 0.4 });
-      B.box(0.45, 5, 3.6, 0, 1.0, -20.5, { comp: c, color: '#1e5aa8', rx: -0.3 });
+      B.box(0.45, 5, 3.6, 0, 1.0, -20.5, { comp: c, color: '#1e5aa8', rx: -0.3, brk: 60 });
+      for (const y of [0.6, 1.8]) B.box(1.2, 1.2, 1.2, 0, y, -13, { comp: c, color: '#c8873f', tex: 'planks', texScale: 0, brk: 16 });
       const engines = [];
       for (const s of [-1, 1]) {
         B.cyl(0.9, 0.9, 3.4, 7 * s, -2.1, 3.6, { comp: c, rx: PI / 2, color: '#b2bec3', metal: 0.5, rough: 0.3 });
@@ -237,7 +241,7 @@ export const MAPS = {
         spawns: [[0, 0.2, -8], [0, 0.2, -3], [0, 0.2, 3], [0, 0.2, 8], [6, -0.7, 3], [-6, -0.7, 3], [11, -0.7, 3], [-11, -0.7, 3]],
         hills: [[0, 0, 10, 3], [0, 0, -6, 3], [10, -0.9, 2, 3], [-10, -0.9, 2, 3]],
         cps: [[0, 0, 12, 3], [12, -0.9, 2, 3], [0, 0, -12, 3], [-12, -0.9, 2, 3]],
-        objects: [['crate', 0, 1, 5], ['tnt', 4, 0, 1.5], ['tnt', -4, 0, 1.5], ['beach', 0, 1, -10], ['fish', 9, 0, 3], ['banana', -9, 0, 2], ['bowling', 0, 1, -1]],
+        objects: [['crate', 0, 1, 5], ['tnt', 4, 0, 1.5], ['tnt', -4, 0, 1.5], ['beach', 0, 1, -10], ['fish', 9, 0, 3], ['banana', 0, 1, -12], ['bowling', 0, 1, -1]],
         center: [0, 0], bound: 90, cause: 'fall', killY: () => -28,
         wind: { x: 0, z: -1.4 },
         xform: (p) => c.xform(p),
@@ -303,13 +307,12 @@ export const MAPS = {
         const h = r ? 2.6 : 1.2, top = r ? 1.4 : 0;
         const b = B.box(3.4, h, 3.4, x, top - h / 2, z, { color: r ? '#eef9ff' : '#bfe6fb', tex: 'ice', pmat: 'ice', rough: 0.12, metal: 0.1, texScale: 0 });
         tiles.push({ x: x * B.s, z: z * B.s, top, h, raised: r, mesh: b.mesh, body: b.body, st: 0, t: 0, y0: top - h / 2 });
-        if (r && B.vis) {
-          B.sphere(0.6, x, top + 0.6, z, { color: '#ffffff', noPhys: true });
-          B.sphere(0.42, x, top + 1.45, z, { color: '#ffffff', noPhys: true });
-          B.sphere(0.3, x, top + 2.05, z, { color: '#ffffff', noPhys: true });
-          B.cyl(0.0, 0.07, 0.35, x, top + 2.05, z + 0.4, { color: '#ff8c1a', rx: PI / 2, noPhys: true });
+        if (r) {
+          const sn = { color: '#ffffff', pmat: 'ice' };
+          const parts = [B.sphere(0.6, x, top + 0.6, z, sn), B.sphere(0.42, x, top + 1.45, z, sn), B.sphere(0.3, x, top + 2.05, z, { ...sn, noPhys: true }),
+            B.cyl(0.0, 0.07, 0.35, x, top + 2.05, z + 0.4, { color: '#ff8c1a', rx: PI / 2, noPhys: true })];
+          B.brkAdd(26, parts, { x: x * B.s, y: top + 1.1, z: z * B.s, r: 1.1, vol: 1.5, he: [0.6, 1.0, 0.6], color: '#ffffff' });
         }
-        if (r && B.phys) { B.sphere(0.6, x, top + 0.6, z, { noVis: true, pmat: 'ice' }); B.sphere(0.42, x, top + 1.45, z, { noVis: true, pmat: 'ice' }); }
       }
       const wfn = water(B, -1.2, '#1d7fae', 0.15);
       if (B.vis) {
@@ -410,6 +413,8 @@ export const MAPS = {
         for (let i = 0; i < 10; i++) { const a = i / 10 * PI * 2; B.box(4, 10 + (i % 3) * 8, 4, Math.sin(a) * 40, -10, Math.cos(a) * 40, { color: ['#c0392b', '#2980b9', '#27ae60'][i % 3], tex: 'metal', noPhys: true, cast: false }); }
       }
       pad(B, 10.5, 0, 3); pad(B, -10.5, 0, -3);
+      for (const [x, z] of [[4.5, 10], [-4.5, -10], [-10, 4], [10, -3]]) for (const y of [0.7, 2.1])
+        B.box(1.4, 1.4, 1.4, x, y, z, { color: '#c8873f', tex: 'planks', texScale: 0, brk: 16 });
       const PIV = [0, 14, 0], L = 12.5, LH = L * B.s;
       let th = 0, ph = 0, sa = 0, beltOff = 0;
       const place = (dt) => {
@@ -462,6 +467,7 @@ export const MAPS = {
       B.sphere(3, 7, -1, -5, { color: '#eef2f7', metal: 0.3, rough: 0.3 });
       B.sphere(3, -7, -1, -5, { color: '#eef2f7', metal: 0.3, rough: 0.3 });
       B.box(3, 2, 6, 0, 1, 8, { color: '#dfe6e9', tex: 'metal', metal: 0.4 });
+      for (const [x, z, r] of [[9, 6, 1.2], [-9, 6, 1.0], [4, -12, 1.1], [-12, -4, 1.3]]) B.sphere(r, x, r * 0.6, z, { color: '#8e8e96', ico: 1, flat: true, brk: 35 });
       const pads = [];
       for (let k = 0; k < 4; k++) { const a = k * PI / 2, x = Math.sin(a) * 10, z = Math.cos(a) * 10; pads.push([x, z]); }
       let stars = null;
@@ -519,8 +525,8 @@ export const MAPS = {
       B.box(9.6, 3.6, 26.4, 0, -2.4, 0, dark);
       B.box(6.9, 3.6, 6.9, 0, -2.4, 13, { ...dark, ry: PI / 4 });
       for (const s of [-1, 1]) for (const [z0, z1] of [[-13, -6.5], [-3, 3], [6.5, 12.5]])
-        B.box(0.25, 0.8, z1 - z0, 4.45 * s, 0.4, (z0 + z1) / 2, { comp: c, color: '#6d4422' });
-      B.box(9, 0.8, 0.25, 0, 2.0, -13, { comp: c, color: '#6d4422' });
+        B.box(0.25, 0.8, z1 - z0, 4.45 * s, 0.4, (z0 + z1) / 2, { comp: c, color: '#6d4422', brk: 22 });
+      B.box(9, 0.8, 0.25, 0, 2.0, -13, { comp: c, color: '#6d4422', brk: 22 });
       B.box(9, 1.6, 6.5, 0, 0.8, -9.75, wood);
       B.box(2.6, 0.3, 3.6, 2.8, 0.72, -4.95, { comp: c, color: '#8d5a2b', rx: 0.45 });
       B.cyl(0.32, 0.38, 13, 0, 6.5, 3, { comp: c, color: '#6d4422' });
@@ -528,8 +534,9 @@ export const MAPS = {
       B.cyl(1.3, 1.0, 0.6, 0, 11, 3, { comp: c, color: '#6d4422' });
       B.box(4.6, 0.2, 1, 6.65, -0.1, 0, { ...wood });
       for (const [x, z] of [[-3.3, 0.5], [3.3, 9], [-3.3, 9], [3.3, -2]]) {
-        B.box(0.9, 0.6, 1.3, x, 0.3, z, { comp: c, color: '#4a2f17' });
-        B.cyl(0.2, 0.26, 1.6, x + Math.sign(x) * 0.6, 0.75, z, { comp: c, color: '#222', rz: PI / 2 * Math.sign(x), noPhys: true, metal: 0.6 });
+        const cr = B.box(0.9, 0.6, 1.3, x, 0.3, z, { comp: c, color: '#4a2f17' });
+        const cn = B.cyl(0.2, 0.26, 1.6, x + Math.sign(x) * 0.6, 0.75, z, { comp: c, color: '#222', rz: PI / 2 * Math.sign(x), noPhys: true, metal: 0.6 });
+        B.brkAdd(18, [cr, cn], { x: x * S, y: 0.45, z: z * S, r: 1, vol: 0.7, he: [0.45, 0.3, 0.65], color: '#4a2f17', comp: c });
       }
       let enemy = null;
       if (B.vis) {

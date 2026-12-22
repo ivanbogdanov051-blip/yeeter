@@ -17,7 +17,7 @@ export const F = {
 export const CHG_KIND = { throw: 0, push: 1, kick: 2, clap: 3 };
 
 // input buttons
-export const B = { JUMP: 1, GRAB: 2, ACT: 4, DASH: 8, KICK: 16, CLAP: 32, POUND: 64 };
+export const B = { JUMP: 1, GRAB: 2, ACT: 4, DASH: 8, KICK: 16, CLAP: 32, POUND: 64, HOOK: 128, UPPER: 256, BLINK: 512, TNT: 1024 };
 
 export const COLORS = ['#ff4757', '#ff9f1a', '#ffd32a', '#7bed9f', '#2ed573', '#1e90ff', '#70a1ff',
   '#a55eea', '#ff6bcb', '#f8f8f8', '#57606f', '#e17055', '#00cec9', '#fd79a8'];
@@ -50,6 +50,11 @@ export const MOVES = {
   glide: { name: 'Glider', icon: '🪂', key: 'hold Space', cost: 300, desc: 'Hold jump while falling to glide down slowly' },
   kipup: { name: 'Kip-Up', icon: '🤸', key: 'passive', cost: 250, desc: 'Get back on your feet much faster after being knocked down' },
   sticky: { name: 'Sticky Feet', icon: '🧲', key: 'passive', cost: 200, desc: 'Full grip on ice, never slip on bananas, wind barely moves you' },
+  hook: { name: 'Grapple Hook', icon: '🪝', key: 'G', cost: 400, desc: 'Fire a hook where you aim: zip to walls, or yank players over to you' },
+  upper: { name: 'Uppercut', icon: '🥊', key: 'X', cost: 300, desc: 'Punch whoever is in front of you high into the sky' },
+  blink: { name: 'Blink', icon: '✨', key: 'Z', cost: 350, desc: 'Teleport 7 m where you are heading. Works while grabbed, too!' },
+  pockettnt: { name: 'Pocket TNT', icon: '🧨', key: 'T', cost: 400, desc: 'Pull a lit stick of TNT out of your pocket (every 12 s)' },
+  demo: { name: 'Demolisher', icon: '🔨', key: 'passive', cost: 300, desc: 'Everything you throw, hit or slam smashes walls 2.5x harder' },
   rebound: { name: 'Second Wind', icon: '🔁', key: 'passive', cost: 650, desc: 'Once per round, falling off sends you back to a spawn instead of knocking you out' },
 };
 
@@ -75,6 +80,7 @@ export const OBJ = {
   lavabomb: { id: 10, shape: 'sphere', r: 0.5, mass: 25, color: '#ff5a1f', explode: 2, knockV: 99, k: 0 },
   meteor: { id: 11, shape: 'sphere', r: 0.75, mass: 50, color: '#5b4636', explode: 3, knockV: 99, k: 0 },
   cannonball: { id: 12, shape: 'sphere', r: 0.3, mass: 45, color: '#222222', knockV: 2.5, k: 1.1 },
+  rubble: { id: 14, shape: 'box', size: [0.6, 0.45, 0.55], mass: 9, color: '#8d8277', knockV: 5, k: 0.9 },
   duck: { id: 13, shape: 'box', size: [0.5, 0.55, 0.6], mass: 3, color: '#ffd700', knockV: 3, k: 1.6, squeak: 1 },
 };
 export const OBJ_BY_ID = {};

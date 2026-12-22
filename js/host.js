@@ -19,6 +19,8 @@ export class Server {
     this.timer = 0;
     this.lastMap = null;
     this.botLevel = 'normal';
+    this.mode = 'random';      // picked by the host
+    this.chaos = true;         // random chaos events during rounds
     this.loadLobby();
   }
   // ------------------------------------------------ connections
@@ -53,7 +55,7 @@ export class Server {
     this.dirty = true;
   }
   makeInfo(id, name, color, bot) {
-    return { id, name, color, bot, money: START_MONEY, up: { str: 0, spd: 0, jmp: 0, bal: 0, grip: 0 }, moves: [], spent: 0, wins: 0, kos: 0, vMap: null, vMode: null };
+    return { id, name, color, bot, money: START_MONEY, up: { str: 0, spd: 0, jmp: 0, bal: 0, grip: 0, chg: 0, wt: 0 }, moves: [], spent: 0, wins: 0, kos: 0, vMap: null, vMode: null };
   }
   addBot() {
     if (this.players.size >= MAX_PLAYERS) return;
@@ -85,6 +87,8 @@ export class Server {
         if (m.d > 0) this.addBot();
         else { const b = [...this.players.values()].reverse().find(x => x.bot); if (b) this.removePlayer(b.id); }
         break;
+      case 'setmode': if (this.isHost(id) && (m.v === 'random' || MODES[m.v])) { this.mode = m.v; this.dirty = true; } break;
+      case 'chaos': if (this.isHost(id)) { this.chaos = !!m.v; this.dirty = true; } break;
       case 'botlvl': if (this.isHost(id) && ['easy', 'normal', 'hard'].includes(m.v)) { this.botLevel = m.v; this.dirty = true; } break;
       case 'emote': this.fx(['emote', id, m.e | 0]); break;
     }
@@ -108,7 +112,7 @@ export class Server {
     for (let n = 0; n < 6; n++) {
       if (Math.random() < 0.25) break;
       const it = items[Math.floor(Math.random() * items.length)];
-      const cost = UPGRADES[it] ? upCost(p.up[it]) : (p.moves.includes(it) ? Infinity : MOVES[it].cost);
+      const cost = UPGRADES[it] ? upCost(p.up[it] || 0) : (p.moves.includes(it) ? Infinity : MOVES[it].cost);
       if (cost <= p.money * 0.9) this.buy(p, it);
     }
     p.vMap = VOTE_MAPS[Math.floor(Math.random() * VOTE_MAPS.length)];
@@ -134,7 +138,8 @@ export class Server {
   }
   startRound() {
     const map = this.tally('map', VOTE_MAPS);
-    const mode = this.tally('mode', Object.keys(MODES));
+    const modes = Object.keys(MODES);
+    const mode = MODES[this.mode] ? this.mode : modes[Math.floor(Math.random() * modes.length)];
     this.round++;
     this.sim.dispose();
     this.sim = new Sim(this, map, mode, (Math.random() * 1e9) | 0);
@@ -185,7 +190,7 @@ export class Server {
   broadcast(m) { for (const l of this.links.values()) l.send(m); }
   lobbyMsg() {
     return {
-      t: 'lobby', phase: this.phase, code: this.code, auto: this.auto, round: this.round, botLevel: this.botLevel,
+      t: 'lobby', phase: this.phase, code: this.code, auto: this.auto, round: this.round, botLevel: this.botLevel, mode: this.mode, chaos: this.chaos,
       players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, bot: p.bot, money: p.money, up: p.up, moves: p.moves, wins: p.wins, kos: p.kos, power: power(p), vMap: p.vMap, vMode: p.vMode, host: this.isHost(p.id) })),
     };
   }

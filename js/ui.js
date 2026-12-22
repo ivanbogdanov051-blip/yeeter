@@ -22,6 +22,7 @@ export class UI {
     $('bBotPlus').onclick = () => app.send({ t: 'bots', d: 1 });
     $('bBotMinus').onclick = () => app.send({ t: 'bots', d: -1 });
     $('botLvl').onchange = (e) => app.send({ t: 'botlvl', v: e.target.value });
+    $('chaosSel').onchange = (e) => app.send({ t: 'chaos', v: e.target.value === '1' });
     $('bCopy').onclick = () => {
       const url = location.origin + location.pathname + '#' + this.code;
       navigator.clipboard?.writeText(url).then(() => this.toast('Invite link copied! Send it to friends.'), () => this.toast('Room code: ' + this.code));
@@ -57,6 +58,7 @@ export class UI {
     $('bStart').style.display = isHost && m.phase === 'lobby' ? '' : 'none';
     $('botCtl').style.display = isHost ? '' : 'none';
     $('botLvl').value = m.botLevel || 'normal';
+    $('chaosSel').value = m.chaos === false ? '0' : '1';
   }
   renderPanel() {
     const m = this.lob; if (!m) return;
@@ -64,11 +66,16 @@ export class UI {
     const votes = (kind, key) => m.players.filter(p => (kind === 'map' ? p.vMap : p.vMode) === key).map(p => `<i style="background:${esc(p.color)}"></i>`).join('');
     const card = (attr, k, d, on, kind) => `<button class="card vote ${on ? 'on' : ''}" data-${attr}="${k}" title="${esc(d.desc)}"><span class="ic">${d.icon}</span><span class="nm">${esc(d.name)}</span><span class="votes">${votes(kind, k)}</span></button>`;
     $('maps').innerHTML = VOTE_MAPS.map(k => card('map', k, MAPS[k], me?.vMap === k, 'map')).join('');
-    $('modes').innerHTML = Object.keys(MODES).map(k => card('mode', k, MODES[k], me?.vMode === k, 'mode')).join('');
+    // the host picks the mode; everyone else sees the pick
+    const host = !!me?.host, pick = m.mode || 'random';
+    const RND = { name: 'Random', icon: '🎲', desc: 'A surprise mode every round.' };
+    const mcard = (k, d) => `<button class="card vote ${pick === k ? 'on' : ''} ${host ? '' : 'locked'}" data-mode="${k}" title="${esc(d.desc)}"><span class="ic">${d.icon}</span><span class="nm">${esc(d.name)}</span><span class="pick">${pick === k ? 'HOST PICK' : ''}</span></button>`;
+    $('modes').innerHTML = [mcard('random', RND), ...Object.keys(MODES).map(k => mcard(k, MODES[k]))].join('');
+    $('modePick').textContent = host ? '· you pick' : '· host picks';
     $('mapDesc').textContent = me?.vMap ? MAPS[me.vMap].desc : 'Tap a map to vote.';
-    $('modeDesc').textContent = me?.vMode ? MODES[me.vMode].desc : 'Tap a mode to vote.';
+    $('modeDesc').textContent = (MODES[pick] || RND).desc + (host ? '' : ' (chosen by the host)');
     for (const el of $('maps').children) el.onclick = () => { send({ t: 'vote', kind: 'map', v: el.dataset.map }); this.app.sfx.play('click'); };
-    for (const el of $('modes').children) el.onclick = () => { send({ t: 'vote', kind: 'mode', v: el.dataset.mode }); this.app.sfx.play('click'); };
+    for (const el of $('modes').children) el.onclick = () => { if (!host) { this.toast('Only the host can pick the mode'); return; } send({ t: 'setmode', v: el.dataset.mode }); this.app.sfx.play('click'); };
     const money = me?.money ?? 0, shopOpen = m.phase !== 'round';
     $('powerLbl').textContent = me ? (shopOpen ? `power ${me.power}` : 'Shop opens after the round') : '';
     $('ups').innerHTML = Object.keys(UPGRADES).map(k => {
@@ -113,6 +120,7 @@ export class UI {
     if (this.app.attract) return;
     const md = MODES[h.mode], me = client.myId;
     const nm = (id) => esc(client.name(id)), col = (id) => esc(client.players.get(id)?.color || '#fff');
+    $('ev').textContent = h.ev ? `${h.ev} ${Math.ceil(h.evL)}s` : '';
     if (h.mode === 'lobby') {
       $('modeLbl').textContent = '🎪';
       const a = this.lob?.auto;
