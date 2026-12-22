@@ -6,7 +6,7 @@ import { TICK, SNAP_EVERY, MAX_PLAYERS, START_MONEY, PLACE_MONEY, KO_MONEY, UPGR
 import { forgeAttack, cleanForgeText, cleanKey, cleanLabel, defaultLabel, FORGE_SLOTS, SELL_BACK, DEFAULT_KEYS, BOT_FORGE } from './forge.js';
 
 export class Server {
-  // pub: the public online room. Everyone who presses "Play Online" lands in it, it is always Free For All,
+  // pub: the public online room. Everyone who presses "Play Online" lands in it. The people in it vote on the mode,
   // rounds start on their own, bots fill in while few people are on, and a new host keeps everyone's progress
   constructor(code, pub = false) {
     this.code = code;
@@ -23,7 +23,7 @@ export class Server {
     this.timer = 0;
     this.lastMap = null;
     this.botLevel = 'normal';
-    this.mode = pub ? 'ffa' : 'random'; // picked by the host (the public room is always FFA)
+    this.mode = 'random'; // picked by the host (in the public room everyone votes instead)
     this.chaos = true;         // random chaos events during rounds
     this.loadLobby();
   }
@@ -109,7 +109,7 @@ export class Server {
       case 'i': this.sim.setInput(id, m); break;
       case 'vote':
         if (m.kind === 'map' && VOTE_MAPS.includes(m.v)) p.vMap = m.v;
-        if (m.kind === 'mode' && MODES[m.v]) p.vMode = m.v;
+        if (m.kind === 'mode' && (MODES[m.v] || m.v === 'random')) p.vMode = m.v;
         this.dirty = true; break;
       case 'buy': this.buy(p, m.item, m); break;
       case 'sell': this.sellForge(p, m.slot | 0); break;
@@ -203,10 +203,19 @@ export class Server {
     if (!best.length) best = list;
     return best[Math.floor(Math.random() * best.length)];
   }
+  // public room: the mode with the most votes from people (bots don't vote on modes); ties and Random are a surprise
+  modeVote() {
+    const counts = {};
+    for (const p of this.players.values()) if (!p.bot && p.vMode) counts[p.vMode] = (counts[p.vMode] || 0) + 1;
+    let best = [], bc = 0;
+    for (const k in counts) { if (counts[k] > bc) { bc = counts[k]; best = [k]; } else if (counts[k] === bc) best.push(k); }
+    return best.length ? best[Math.floor(Math.random() * best.length)] : 'random';
+  }
   startRound() {
     const map = this.tally('map', VOTE_MAPS);
     const modes = Object.keys(MODES);
-    const mode = MODES[this.mode] ? this.mode : modes[Math.floor(Math.random() * modes.length)];
+    const pick = this.pub ? this.modeVote() : this.mode;
+    const mode = MODES[pick] ? pick : modes[Math.floor(Math.random() * modes.length)];
     this.round++;
     this.sim.dispose();
     this.sim = new Sim(this, map, mode, (Math.random() * 1e9) | 0);

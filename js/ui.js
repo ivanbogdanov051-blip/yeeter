@@ -86,16 +86,17 @@ export class UI {
     const votes = (kind, key) => m.players.filter(p => (kind === 'map' ? p.vMap : p.vMode) === key).map(p => `<i style="background:${esc(p.color)}"></i>`).join('');
     const card = (attr, k, d, on, kind) => `<button class="card vote ${on ? 'on' : ''}" data-${attr}="${k}" title="${esc(d.desc)}"><span class="ic">${d.icon}</span><span class="nm">${esc(d.name)}</span><span class="votes">${votes(kind, k)}</span></button>`;
     $('maps').innerHTML = VOTE_MAPS.map(k => card('map', k, MAPS[k], me?.vMap === k, 'map')).join('');
-    // the host picks the mode; everyone else sees the pick
-    const host = !!me?.host && !m.pub, pick = m.mode || 'random';
+    // private rooms: the host picks the mode. The online room: everyone (but bots) votes on it, like maps
+    const host = !!me?.host && !m.pub, pick = m.pub ? (me?.vMode || 'random') : m.mode || 'random';
     const RND = { name: 'Random', icon: '🎲', desc: 'A surprise mode every round.' };
-    const mcard = (k, d) => `<button class="card vote ${pick === k ? 'on' : ''} ${host ? '' : 'locked'}" data-mode="${k}" title="${esc(d.desc)}"><span class="ic">${d.icon}</span><span class="nm">${esc(d.name)}</span><span class="pick">${pick === k ? 'HOST PICK' : ''}</span></button>`;
-    $('modes').innerHTML = (m.pub ? [mcard('ffa', MODES.ffa)] : [mcard('random', RND), ...Object.keys(MODES).map(k => mcard(k, MODES[k]))]).join('');
-    $('modePick').textContent = m.pub ? '· always Free For All online' : host ? '· you pick' : '· host picks';
+    const mvotes = k => m.players.filter(p => !p.bot && (p.vMode || 'random') === k).map(p => `<i style="background:${esc(p.color)}"></i>`).join('');
+    const mcard = (k, d) => `<button class="card vote ${pick === k ? 'on' : ''} ${host || m.pub ? '' : 'locked'}" data-mode="${k}" title="${esc(d.desc)}"><span class="ic">${d.icon}</span><span class="nm">${esc(d.name)}</span>${m.pub ? `<span class="votes">${mvotes(k)}</span>` : `<span class="pick">${pick === k ? 'HOST PICK' : ''}</span>`}</button>`;
+    $('modes').innerHTML = [mcard('random', RND), ...Object.keys(MODES).map(k => mcard(k, MODES[k]))].join('');
+    $('modePick').textContent = m.pub ? '· everyone votes' : host ? '· you pick' : '· host picks';
     $('mapDesc').textContent = me?.vMap ? MAPS[me.vMap].desc : 'Tap a map to vote.';
-    $('modeDesc').textContent = (MODES[pick] || RND).desc + (m.pub ? ' Everyone online plays in this one room.' : host ? '' : ' (chosen by the host)');
+    $('modeDesc').textContent = (MODES[pick] || RND).desc + (m.pub ? ' Most votes wins; a tie is a surprise.' : host ? '' : ' (chosen by the host)');
     for (const el of $('maps').children) el.onclick = () => { send({ t: 'vote', kind: 'map', v: el.dataset.map }); this.app.sfx.play('click'); };
-    for (const el of $('modes').children) el.onclick = () => { if (!host) { this.toast(m.pub ? 'The online room is always Free For All' : 'Only the host can pick the mode'); return; } send({ t: 'setmode', v: el.dataset.mode }); this.app.sfx.play('click'); };
+    for (const el of $('modes').children) el.onclick = () => { if (m.pub) send({ t: 'vote', kind: 'mode', v: el.dataset.mode }); else if (!host) { this.toast('Only the host can pick the mode'); return; } else send({ t: 'setmode', v: el.dataset.mode }); this.app.sfx.play('click'); };
     const money = me?.money ?? 0, shopOpen = m.phase !== 'round';
     $('powerLbl').textContent = me ? (shopOpen ? `power ${me.power}` : 'Shop opens after the round') : '';
     $('ups').innerHTML = Object.keys(UPGRADES).map(k => {

@@ -12,9 +12,9 @@ Matches are peer-to-peer (PeerJS), so the people you play with need to reach the
 - **Same Wi-Fi:** share the "Same Wi-Fi" address that `serve.js` prints.
 - **Anywhere:** upload the folder to any static host, such as GitHub Pages, Netlify Drop or Cloudflare Pages. No backend is needed.
 
-**Play Online** puts everyone in one Free For All room:
+**Play Online** puts everyone in one shared room:
 - The first player to arrive hosts it, and everyone after joins them.
-- Rounds start by themselves, and everyone votes on the map.
+- Rounds start by themselves. Everyone votes on the map and on the mode (or 🎲 Random); bots don't get a mode vote.
 - Bots fill in while fewer than 4 people are on, and step aside as people join.
 - If the host leaves, the room moves to another player within a few seconds. Everyone keeps their cash, upgrades and forged attacks.
 - If the room is full (8 players), you go to a second room.
@@ -43,7 +43,7 @@ Matches are peer-to-peer (PeerJS), so the people you play with need to reach the
 | 👻 Haunted Graveyard | Ghosts drift through the tombstones and shove you; at midnight the lights dim and hands burst out of the ground; a plank bridge to a ruined chapel |
 
 ## Modes
-The host picks one (or Random): **Free For All**, **King of the Hill**, **Race**, **Hot Potato**, **Gold Rush**, plus:
+In a private room the host picks one (or Random); in the online room everyone votes. **Free For All**, **King of the Hill**, **Race**, **Hot Potato**, **Gold Rush**, plus:
 - **🎯 Bounty Brawl:** everyone respawns. Knocking someone off scores 1 point, the leader carries a bounty worth 3, and falling off on your own costs 1. First to 15, or the most points when time runs out.
 - **🧟 Infection:** one or two players start as zombies. A zombie that holds a human for 1.3 s turns them, so mash Space to break free, or have a friend knock the zombie off you. Falling off also turns you. Humans who survive the 2 minutes win.
 

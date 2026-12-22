@@ -130,7 +130,7 @@ function track(m, client) {
   app.lastMe = { money: me.money, up: me.up, moves: me.moves, wins: me.wins, kos: me.kos, spent: me.spent,
     forges: (me.forges || []).map(f => f && { text: f.text, lvl: f.lvl, key: f.key, label: f.label, paid: f.paid }) };
 }
-// ---------------------------------------------------------------- the public online room (Free For All)
+// ---------------------------------------------------------------- the public online room (everyone in one room)
 // Everyone who presses Play Online goes to the same room. The first one there hosts it; everyone after joins them.
 // If the host leaves, whoever gets there first becomes the new host and the rest follow, keeping what they had.
 function playOnline(shard = 0, carry = null, tries = 0) {
