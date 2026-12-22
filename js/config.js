@@ -62,7 +62,7 @@ export const MOVES = {
   blower: { name: 'Leaf Blower', icon: '🍃', key: 'L (hold)', cost: 350, desc: 'Hold to blast a gale in front of you that pushes people and objects away' },
   rubber: { name: 'Rubber Body', icon: '🏀', key: 'passive', cost: 300, desc: 'You bounce off walls and floors instead of going splat, and big drops don\'t knock you over' },
   cactus: { name: 'Cactus Skin', icon: '🌵', key: 'passive', cost: 300, desc: 'Prickly! Anyone holding you drops you after 1.4 s and stumbles back' },
-  forge: { name: 'Attack Forge', icon: '⭐', key: 'U', cost: 3000, desc: 'Describe your own attack and the game builds it: a fire tornado, a laser beam, a meteor strike… Strong but balanced. Re-forge any time for $300' },
+  forge: { name: 'Attack Forge', icon: '⭐', key: 'U', cost: 3000, desc: 'Describe your own attack and the game builds it: a fire tornado, a laser beam, a meteor strike… Add clones, a decoy, combos, patterns and moves. Strong but balanced. Re-forge any time for $300' },
   revenge: { name: 'Revenge', icon: '😤', key: 'passive', cost: 350, desc: 'Getting knocked down makes you angry: 4 s of extra speed and much stronger throws and pushes' },
 };
 

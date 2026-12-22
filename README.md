@@ -41,6 +41,13 @@ The game builds the attack itself. There's no AI service and no internet needed,
 - **an element:** fire, ice, lightning, wind, gravity, water, earth, poison, light or silly.
 - **an effect:** blast away, pull in, launch up or spin.
 
+You can add extras by typing them or tapping the chips under the text box:
+- **a trick:** two ghost **clones** copy the attack; a **decoy** makes you invisible and leaves a fake you that blows up when someone comes close; or a **combo** fires it 2–3 times in a row.
+- **a pattern:** rain (5 spots), fan, cross, star (8 directions), spiral, a line of blasts, or surround the target.
+- **a move:** the animation you do when you use it: spin, backflip, leap and slam, punch, spellcast, dance, stomp or point. A leap goes off when you land, and getting knocked over mid-move cancels the attack.
+
+Extras cost power or cooldown, and one use can hit the same person at most 3 times (each hit weaker), so a fancier attack is different, not stronger.
+
 The numbers come from a fixed budget, so a forged attack is a bit stronger than the best shop moves but never broken. Words like "huge", "fast" or "super strong" trade one stat for another. For example, stronger hits mean a longer cooldown.
 
 ## Your look

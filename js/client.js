@@ -99,7 +99,7 @@ export class Client {
     this.lastSend = 0; this.lastInput = '';
     this.markers = [];
     this.crumbling = new Map(); this.falling = [];
-    this.zones = [];
+    this.zones = []; this.ghosts = [];
     this.t = 0;
     app.input.onSpectate = () => { if (this.spectating) this.nextSpectate(); };
   }
@@ -141,7 +141,7 @@ export class Client {
     this.markers = [];
     this.fx.clear(); this.fxq.length = 0; this.snaps.length = 0; this.off = null;
     this.mapId = mapId; this.mode = mode; this.isLobby = lobby;
-    this.crumbling.clear(); this.falling.length = 0; this.hudSeen = false; this.zones = [];
+    this.crumbling.clear(); this.falling.length = 0; this.hudSeen = false; this.zones = []; this.clearGhosts();
     this.def = MAPS[mapId];
     this.B = new Builder(null, this.scene, this.engine.q.low);
     this.inst = buildMap(mapId, this.B, { mode, rng: mulberry(1) });
@@ -161,12 +161,38 @@ export class Client {
   }
   dispose() {
     if (this.B) this.B.dispose();
-    for (const [, v] of this.views) v.dispose(this.scene); this.views.clear();
+    for (const [, v] of this.views) v.dispose(this.scene); this.views.clear(); this.clearGhosts();
     for (const [, g] of this.objViews) { this.scene.remove(g); disposeGroup(g); } this.objViews.clear();
     for (const m of this.markers) { this.scene.remove(m.mesh); m.mesh.geometry.dispose(); m.mesh.material.dispose(); }
     this.markers = [];
     this.fx.dispose();
     document.getElementById('texts').innerHTML = '';
+  }
+  clearGhosts() { for (const g of this.ghosts || []) g.v.dispose(this.scene); this.ghosts = []; }
+  // forge clones (follow your moves beside you) and decoys (a frozen copy of you)
+  addGhost(who, kind, dx, dz, dur, col) {
+    const p = this.players.get(who), st = this.cur?.get(who); if (!p || !st || this.ghosts.length > 12) return;
+    const v = new CharacterView(this.scene, p.color, p.name, true, p.acc);
+    v.tag.visible = kind === 'decoy' && who !== this.myId;
+    if (kind === 'clone') { v.setTint(col, 0.45); v.setAlpha(0.5); for (const m of v.mats) if (m.emissive) m.emissive.set(col).multiplyScalar(0.35); }
+    this.ghosts.push({ v, who, kind, dx, dz, dur, t: 0, col, P: Float32Array.from(st.P), Q: Float32Array.from(st.Q), P2: new Float32Array(NP * 3) });
+    const x = st.P[0] + dx, y = st.P[1], z = st.P[2] + dz;
+    if (kind === 'clone') { this.fx.puff(x, y, z, 6, col, 0.4, 1.5, 0.5, 0.3, 0.8, 0.4, 0.5); this.fx.sparks(x, y + 0.5, z, 10, col, 3, 0.4, 0.14, 0); }
+  }
+  animGhosts(dt) {
+    for (let i = this.ghosts.length - 1; i >= 0; i--) {
+      const g = this.ghosts[i]; g.t += dt;
+      if (g.t > g.dur) {
+        if (g.kind === 'clone') this.fx.puff(g.P2[0], g.P2[1], g.P2[2], 6, g.col, 0.4, 1.2, 0.5, 0.3, 0.8, 0.4, 0.45);
+        g.v.dispose(this.scene); this.ghosts.splice(i, 1); continue;
+      }
+      if (g.kind === 'clone') { const st = this.cur.get(g.who); if (st) { g.P = st.P; g.Q = st.Q; } }
+      const P = g.P, P2 = g.P2, bob = g.kind === 'decoy' ? Math.sin(g.t * 2.5) * 0.012 : 0;
+      for (let k = 0; k < NP; k++) { P2[k * 3] = P[k * 3] + g.dx; P2[k * 3 + 1] = P[k * 3 + 1] + bob; P2[k * 3 + 2] = P[k * 3 + 2] + g.dz; }
+      g.v.setPose(P2, g.Q);
+      if (g.kind === 'clone') { g.v.setAlpha(0.5 * Math.max(0.05, Math.min(1, g.t / 0.15, (g.dur - g.t) / 0.3))); if (Math.random() < 0.3) this.fx.sparks(P2[3], P2[4], P2[5], 1, g.col, 0.5, 0.4, 0.12, 1); }
+      g.v.animate({ t: this.t, dt, speed: 0, air: false, rag: false });
+    }
   }
   dropView(id) { const v = this.views.get(id); if (v) { if (v.bubble) { this.scene.remove(v.bubble); v.bubble.material.dispose(); } v.dispose(this.scene); this.views.delete(id); } }
   getView(id) {
@@ -248,11 +274,16 @@ export class Client {
       const st = { id, flags: pb.flags, chg: pb.chg, ex: pb.ex, ex2: pb.ex2, P, Q };
       this.cur.set(id, st);
       if (pb.flags & F.DEAD) { v.setVisible(false); if (v.bubble) v.bubble.visible = false; continue; }
+      // the decoy trick: invisible to everyone else, see-through to you
+      const hid = (pb.ex2 & 8) && id !== this.myId;
+      if (hid) { v.setVisible(false); if (v.bubble) v.bubble.visible = false; if (Math.random() < 0.04) this.fx.sparks(P[3], P[4], P[5], 1, '#ffffff', 0.4, 0.4, 0.1, 0); continue; }
+      v.setAlpha(pb.ex2 & 8 ? 0.3 : 1);
       v.setVisible(true);
       v.setPose(P, Q);
       this.effects(id, v, st, dt);
     }
     for (const [id, v] of this.views) if (!seen.has(id)) { v.setVisible(false); if (v.bubble) v.bubble.visible = false; }
+    if (this.ghosts.length) this.animGhosts(dt);
     // objects
     for (const [id, ob] of b.objs) {
       const oa = a.objs.get(id) || ob;
@@ -697,18 +728,44 @@ export class Client {
         break;
       }
       case 'forge': {
-        const [, shape, who, x, y, z, x2, y2, z2, r, col, elem] = e, c = new THREE.Color(col), nm = this.players.get(who)?.forge?.name;
+        const [, shape, who, x, y, z, x2, y2, z2, r, col, elem] = e, c = new THREE.Color(col);
         if (shape === 'ring') { fx.ring(x, y, z, r, col, 0.5); fx.ring(x, y + 0.5, z, r * 0.7, '#ffffff', 0.35); fx.sparks(x, y + 0.4, z, 36, col, r * 1.6, 0.5, 0.2, 0); fx.dust(x, y, z, 14, r * 0.4); for (let i = 0; i < 6; i++) { const a = i / 6 * 6.28; this.forgeFlavor(x + Math.cos(a) * r * 0.7, y + 0.3, z + Math.sin(a) * r * 0.7, elem, col); } sfx.play('clap', [x, y, z]); }
         else if (shape === 'cone') { const dx = (x2 - x) / r, dz = (z2 - z) / r; for (let i = 0; i < 46; i++) { const a = (Math.random() - 0.5) * 1.1, cs = Math.cos(a), sn = Math.sin(a), sp = r * (1.5 + Math.random() * 1.5); fx.norm.add(x + dx * 0.5, y, z + dz * 0.5, (dx * cs - dz * sn) * sp, (Math.random() - 0.4) * 2, (dz * cs + dx * sn) * sp, 0.4, 0.3, 0.8, c, 0, 2, 0.7); } this.forgeFlavor(x2, y2, z2, elem, col, 1.5); sfx.play('push', [x, y, z], 1.2); }
         else if (shape === 'beam') { const n = 30; for (let i = 0; i <= n; i++) { const tt = i / n; fx.trail(x + (x2 - x) * tt, y + (y2 - y) * tt, z + (z2 - z) * tt, col, 0.5, 0.35); fx.trail(x + (x2 - x) * tt, y + (y2 - y) * tt, z + (z2 - z) * tt, '#ffffff', 0.22, 0.25); } fx.flashAt(x2, y2, z2, 4); this.forgeFlavor(x2, y2, z2, elem, col, 1.5); sfx.play('dash', [x, y, z], 1); sfx.play('crack', [x2, y2, z2], 0.6); }
         else if (shape === 'strike') { for (let i = 0; i < 16; i++) fx.trail(x, y + i * 0.6, z, col, 0.7, 0.4); fx.explosion(x, y + 0.3, z, r * 0.8, elem === 'fire' ? 1 : elem === 'earth' ? 2 : 0); fx.ring(x, y + 0.1, z, r * 1.2, col, 0.6); this.forgeFlavor(x, y + 0.5, z, elem, col, 2); sfx.play('boom', [x, y, z], 1); if (this.near(x, y, z, 20)) this.shake = Math.max(this.shake, 0.5); }
         else if (shape === 'dash') { const n = 14; for (let i = 0; i <= n; i++) { const tt = i / n; fx.trail(x + (x2 - x) * tt, y, z + (z2 - z) * tt, col, 0.6, 0.5); } this.forgeFlavor(x, y, z, elem, col); sfx.play('dash', [x, y, z], 1.2); }
-        if (nm && shape !== 'strike') this.text(nm.toUpperCase() + '!', x, y + 1.4, z, 'big hot');
-        else if (nm) this.text(nm.toUpperCase() + '!', x, y + 2, z, 'big hot');
         break;
       }
       case 'forgewarn': { const [, x, y, z, r, col] = e; fx.ring(x, y, z, r, col, 0.65, 0.9); fx.ring(x, y, z, r * 0.5, '#ffffff', 0.65, 0.6); fx.sparks(x, y + 6, z, 12, col, 2, 0.6, 0.2, -12); sfx.play('whistle', [x, y, z], 0.7); break; }
-      case 'forgezone': { const [, x, y, z, r, dur, col, who] = e; this.zones.push({ x, y, z, r, dur, t: 0, col, c: new THREE.Color(col) }); const nm = this.players.get(who)?.forge?.name; if (nm) this.text(nm.toUpperCase() + '!', x, y + 2, z, 'big hot'); sfx.play('rumble', [x, y, z], 0.6); break; }
+      case 'forgezone': { const [, x, y, z, r, dur, col, who] = e; if (this.zones.length < 24) this.zones.push({ x, y, z, r, dur, t: 0, col, c: new THREE.Color(col) }); sfx.play('rumble', [x, y, z], 0.6); break; }
+      case 'fcast': {
+        // the attack's name and a flourish for the move
+        const [, who, x, y, z, anim, col] = e, nm = this.players.get(who)?.forge?.name;
+        if (nm) this.text(nm.toUpperCase() + '!', x, y + 2.6, z, 'big hot');
+        fx.ring(x, y + 0.08, z, 1.3, col, 0.4, 0.6); fx.sparks(x, y + 1, z, 12, col, 3, 0.4, 0.14, 2);
+        if (anim === 'cast') { fx.sparks(x, y + 2.3, z, 26, col, 2.5, 0.7, 0.14, 3); fx.ring(x, y + 2.4, z, 0.7, col, 0.6, 0.8); }
+        else if (anim === 'dance') { fx.confetti(x, y + 1.6, z, 24); sfx.play('ding', [x, y, z], 1.4); }
+        else if (anim === 'leap' || anim === 'stomp') fx.dust(x, y, z, 10, 0.9);
+        else if (anim === 'spin') for (let i = 0; i < 14; i++) { const a = i / 14 * 6.28; fx.trail(x + Math.cos(a) * 0.9, y + 1, z + Math.sin(a) * 0.9, col, 0.45, 0.4); }
+        else if (anim === 'flip') for (let i = 0; i < 10; i++) { const a = i / 10 * 6.28; fx.trail(x, y + 1.1 + Math.sin(a) * 0.9, z + Math.cos(a) * 0.9, col, 0.4, 0.45); }
+        sfx.play(anim === 'leap' || anim === 'flip' ? 'jump' : 'dash', [x, y, z], 0.8);
+        break;
+      }
+      case 'fcombo': { const [, , x, y, z, n, col] = e; this.text('×' + n + '!', x, y + 0.4, z, 'hot'); fx.sparks(x, y - 0.4, z, 8, col, 3, 0.3, 0.14, 0); break; }
+      case 'fclone': { const [, who, dx, dz, dur, col] = e; this.addGhost(who, 'clone', dx, dz, dur, col); sfx.play('pop', null, 1.2); break; }
+      case 'fdecoy': {
+        const [, who, x, y, z, dur] = e, st = this.cur?.get(who);
+        if (st) this.addGhost(who, 'decoy', x - st.P[0], z - st.P[2], dur + 0.5, '#ffffff');
+        fx.puff(x, y + 0.8, z, 10, '#e8e0ff', 0.5, 1.5, 0.6, 0.4, 1.2, 0.4, 0.5); sfx.play('pop', [x, y, z], 0.8);
+        break;
+      }
+      case 'fdecoyend': {
+        const [, who, x, y, z, col] = e, i = this.ghosts.findIndex(g => g.kind === 'decoy' && g.who === who);
+        if (i >= 0) { this.ghosts[i].v.dispose(this.scene); this.ghosts.splice(i, 1); }
+        fx.confetti(x, y + 1, z, 20); fx.puff(x, y + 0.8, z, 8, col, 0.5, 2, 0.6, 0.4, 1.2, 0.4, 0.5);
+        if (this.near(x, y, z, 30)) this.text('DECOY!', x, y + 2.2, z, 'hot');
+        break;
+      }
       case 'forgehit': { const [, x, y, z, col, elem] = e; fx.sparks(x, y, z, 10, col, 4, 0.4, 0.16, -4); this.forgeFlavor(x, y, z, elem, col); sfx.play('hit', [x, y, z], 0.8); break; }
       case 'zgrab': fx.puff(e[1], e[2], e[3], 6, '#8fd65a', 0.3, 1.5, 0.6, 0.2, 0.6, 0.5, 0.5); this.text('NOM!', e[1], e[2] + 0.8, e[3], 'hot'); if (e[4] === this.myId) ui.pop('🧟 A ZOMBIE GOT YOU! MASH TO ESCAPE!', 'bad'); break;
       case 'jet': fx.puff(e[1], e[2], e[3], 1, '#cccccc', 0.15, 1, 0.5, 0.2, 0.6, -0.5, 0.4); if (Math.random() < 0.5) sfx.play('dash', P(1), 0.2); break;

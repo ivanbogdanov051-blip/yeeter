@@ -225,6 +225,12 @@ input#code { text-transform: uppercase; letter-spacing: 4px; flex: 1; min-width:
 .forgebox textarea { display: block; width: 100%; resize: none; border-radius: 10px; border: 2px solid rgba(255,255,255,.18); background: rgba(0,0,0,.25); color: #fff; padding: 7px 9px; font: inherit; font-size: 14px; margin-top: 8px; }
 .forgebox .fideas { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .forgebox .fideas button { background: rgba(255,255,255,.09); border: 0; border-radius: 8px; padding: 4px 8px; color: #fff; cursor: pointer; font-size: 12px; white-space: nowrap; }
+.forgebox .faddons { margin-top: 8px; display: flex; flex-direction: column; gap: 4px; }
+.forgebox .faddons div { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.forgebox .faddons small { flex: none; width: 54px; font-size: 10px; font-weight: 900; letter-spacing: 1px; text-transform: uppercase; color: var(--dim); }
+.forgebox .faddons button { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.14); border-radius: 8px; padding: 3px 7px; color: #fff; cursor: pointer; font-size: 12px; white-space: nowrap; }
+.forgebox .faddons button.on { background: rgba(255,210,63,.25); border-color: var(--sun); }
+.forgebox .fprev .chips.xtra i { background: rgba(255,210,63,.16); }
 .forgebox .fprev { margin-top: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(255,210,63,.1); border: 1px solid rgba(255,210,63,.3); font-size: 12.5px; overflow-wrap: anywhere; }
 .forgebox .fprev b { font-size: 14.5px; display: block; }
 .forgebox .fprev b em { font-style: normal; font-size: 10px; letter-spacing: 1px; text-transform: uppercase; color: var(--sun); margin-right: 6px; }

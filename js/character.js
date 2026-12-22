@@ -169,6 +169,16 @@ export class CharacterView {
     const c = col ? new THREE.Color(col) : null;
     this.mats.forEach((m, i) => { m.color.copy(this.baseCols[i]); if (c) m.color.lerp(c, k); });
   }
+  // see-through (forge clones, or you while you're invisible). Accessories keep their own transparency settings.
+  setAlpha(al) {
+    if (al === (this.alpha ?? 1)) return;
+    const tr = al < 0.999, was = (this.alpha ?? 1) < 0.999; this.alpha = al;
+    for (const m of this.mats.concat(this.accMats)) {
+      if (m.userData.tr0 === undefined) m.userData.tr0 = m.transparent;
+      m.opacity = tr ? al : 1;
+      if (tr !== was) { m.transparent = tr || m.userData.tr0; m.depthWrite = !tr; m.needsUpdate = true; }
+    }
+  }
   setVisible(v) { if (v !== this.visible) { this.group.visible = v; this.visible = v; } }
   setFace(kind) { // 0 normal, 1 dizzy/shock
     const s = kind ? 1.8 : 1;

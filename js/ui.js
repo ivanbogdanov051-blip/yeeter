@@ -2,8 +2,9 @@
 import { MAPS, VOTE_MAPS } from './maps.js';
 import { MODES, UPGRADES, MOVES, UP_COST, UP_MAX, F, upCost, ACC, ACC_SLOTS } from './config.js';
 import { isTouch } from './input.js';
-import { forgeAttack, describeForge, FORGE_COST, REFORGE_COST, FORGE_MAX } from './forge.js';
-const FORGE_IDEAS = ['fire tornado', 'lightning laser', 'meteor strike', 'ice breath', 'black hole', 'banana dash'];
+import { forgeAttack, describeForge, forgeExtras, FORGE_COST, REFORGE_COST, FORGE_MAX, FORGE_ADDONS } from './forge.js';
+const FORGE_IDEAS = ['fire tornado', 'meteor rain', 'ninja clone punch', 'banana decoy', 'lightning laser star', 'triple ice combo'];
+const ADDON_GROUPS = [['trick', 'Trick'], ['pattern', 'Pattern'], ['anim', 'Move']];
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -118,20 +119,35 @@ export class UI {
       box.innerHTML = `<div class="fhead"><span class="ic">⭐</span><div><b>Attack Forge</b><p>Type an attack. The game builds it for you.</p></div></div>
         <textarea id="forgeIn" maxlength="${FORGE_MAX}" rows="2" placeholder="e.g. fire tornado that sucks people in"></textarea>
         <div class="fideas">${FORGE_IDEAS.map(t => `<button data-t="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+        <div class="faddons">${ADDON_GROUPS.map(([k, l]) => `<div><small>${l}</small>${FORGE_ADDONS.filter(o => o.k === k).map(o => `<button data-k="${o.k}" data-v="${o.v}">${o.icon} ${esc(o.label)}</button>`).join('')}</div>`).join('')}</div>
         <div id="forgePrev" class="fprev"></div><small id="forgeUse"></small><button class="btn buyb" id="forgeBuy"></button>`;
       const inp = $('forgeIn'); inp.value = this.forgeText || '';
       inp.oninput = () => { this.forgeText = inp.value; this.renderForge(this.me, this.me?.money ?? 0, this.lob?.phase !== 'round'); };
       inp.addEventListener('keydown', (e) => e.stopPropagation());
       for (const b of box.querySelectorAll('.fideas button')) b.onclick = () => { inp.value = this.forgeText = b.dataset.t; this.renderForge(this.me, this.me?.money ?? 0, this.lob?.phase !== 'round'); };
+      // option chips add (or take back) a phrase the keyword reader understands; one per group
+      for (const b of box.querySelectorAll('.faddons button')) b.onclick = () => {
+        const o = FORGE_ADDONS.find(x => x.k === b.dataset.k && x.v === b.dataset.v); if (!o) return;
+        let t = this.forgeText || '';
+        const rm = (ph) => { const i = t.toLowerCase().lastIndexOf(ph); if (i >= 0) t = (t.slice(0, i) + t.slice(i + ph.length)).replace(/\s+/g, ' ').trim(); };
+        const cur = t.trim().length >= 2 ? forgeAttack(t) : null;
+        if (cur && cur[o.k] === o.v && (o.k !== 'anim' || cur.animSet)) rm(o.add);
+        else { for (const x of FORGE_ADDONS) if (x.k === o.k) rm(x.add); t = (t.trim() + ' ' + o.add).trim(); }
+        if (t.length > FORGE_MAX) { this.toast('Too long: take out a few words first'); return; }
+        inp.value = this.forgeText = t; this.app.sfx.play('click');
+        this.renderForge(this.me, this.me?.money ?? 0, this.lob?.phase !== 'round');
+      };
       $('forgeBuy').onclick = () => this.buyForge();
     }
     const text = (this.forgeText || '').trim(), f = text.length >= 2 ? forgeAttack(text) : null, cur = me?.forge;
     // short preview: name, what it does, then the numbers as small chips
     const line = (x, lbl) => { const r = x.shape === 'beam' || x.shape === 'dash' ? x.range : x.radius;
       return `<b>${lbl ? `<em>${esc(lbl)}</em>` : ''}${x.icon} ${esc(x.name)}</b><span>${esc(SHAPE_SHORT[x.shape] || x.shape)} · ${esc(describeForge(x)[1])}</span>`
-        + `<span class="chips"><i>💥 ${x.power}</i><i>📏 ${r} m</i><i>⏱ ${x.cd} s</i></span>`; };
+        + `<span class="chips"><i>💥 ${x.power}</i><i>📏 ${r} m</i><i>⏱ ${x.cd} s</i></span>`
+        + (forgeExtras(x).length ? `<span class="chips xtra">${forgeExtras(x).map(e => `<i>${e.icon} ${esc(e.label)}</i>`).join('')}</span>` : ''); };
     $('forgePrev').innerHTML = (f ? line(f, own ? 'New' : '') + (f.guessed ? '<span class="dim">No keywords found, so it picked for you.</span>' : '') : '<span class="dim">Your attack shows up here.</span>')
       + (cur ? `<hr>${line(cur, 'Yours')}` : '');
+    for (const b of box.querySelectorAll('.faddons button')) b.classList.toggle('on', !!f && f[b.dataset.k] === b.dataset.v && (b.dataset.k !== 'anim' || f.animSet));
     $('forgeUse').textContent = 'Use: ' + (isTouch ? 'tap the ⭐ button' : 'U') + (own ? ' · you own this' : '');
     const why = !shopOpen ? 'Shop opens after the round' : money < cost ? `Need $${cost - money} more` : !f ? 'Describe it first' : '';
     const b = $('forgeBuy'); b.disabled = !!why; b.textContent = why || (own ? `Re-forge $${cost}` : `Forge it! $${cost}`);

@@ -34,7 +34,11 @@ function detour(sim, a, dx, dz, c) {
   const l = Math.max(0.1, Math.hypot(cx, cz)); return [cx / l, cz / l];
 }
 // how close a bot wants to be before using its forged attack
-function forgeReach(f) { return f.shape === 'ring' ? f.radius * 0.8 : f.shape === 'cone' ? f.radius * 0.8 : f.shape === 'dash' ? f.range * 0.7 : Math.min(f.range, 14); }
+function forgeReach(f) {
+  if (f.trick === 'decoy') return 3; // drop the decoy right next to them
+  if (f.pattern === 'rain' || f.pattern === 'surround') return 13;
+  if (f.pattern === 'line') return 1.8 + 3 * Math.max(2, f.radius * 0.8);
+  return f.shape === 'ring' ? f.radius * 0.8 : f.shape === 'cone' ? f.radius * 0.8 : f.shape === 'dash' ? f.range * 0.7 : Math.min(f.range, 14); }
 function press(ai, m, dur, delay = 0) { ai.btn.push({ m, from: ai.clock + delay, until: ai.clock + delay + dur }); }
 const rr = (a, b) => a + Math.random() * (b - a);
 
@@ -72,7 +76,7 @@ export function botThink(sim, a, dt) {
   if (sim.phase === 'intro') { sim.setInput(a.id, inp); return; }
   const p = a.ctrl.position, c = sim.map.center, m = sim.modeId;
   const inf = m === 'infect' && sim.infStarted;
-  const others = sim.actors.filter(o => o !== a && (o.state === 'stand' || o.state === 'rag') && !o.heldBy && !o.out && (!inf || o.zom !== a.zom));
+  const others = sim.actors.filter(o => o !== a && (o.state === 'stand' || o.state === 'rag') && !o.heldBy && !o.out && !(o.hideT > 0) && (!inf || o.zom !== a.zom));
   const pos = (o) => o.state === 'stand' ? o.ctrl.position : o.parts[1].position;
   const d2 = (q) => Math.hypot(q.x - p.x, q.z - p.z);
 
