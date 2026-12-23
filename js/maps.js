@@ -1448,9 +1448,9 @@ export const MAPS = {
           for (const x of [13.2, 20.8]) B.cyl(0.09, 0.09, 1.4, x, 0.6, s * 1.5, { color: '#6b4a2b', noPhys: true, seg: 6 });
         }
         // the cliffs the ruins stand on
-        B.box(26, 30, 26, 0, -16, 0, { color: '#6f6a58', tex: 'rock', noPhys: true, cast: false, rep: [6, 6] });
-        B.box(10, 30, 10, 26, -16, 0, { color: '#6f6a58', tex: 'rock', noPhys: true, cast: false, rep: [3, 6] });
-        B.box(9, 30, 9, -23.5, -16, 3, { color: '#6f6a58', tex: 'rock', noPhys: true, cast: false, rep: [3, 6] });
+        B.box(26, 30, 26, 0, -16, 0, { color: '#6f6a58', tex: 'rock', noPhys: true, cast: false, rep: [6, 6], shell: true });
+        B.box(10, 30, 10, 26, -16, 0, { color: '#6f6a58', tex: 'rock', noPhys: true, cast: false, rep: [3, 6], shell: true });
+        B.box(9, 30, 9, -23.5, -16, 3, { color: '#6f6a58', tex: 'rock', noPhys: true, cast: false, rep: [3, 6], shell: true });
         // the river runs east-west between two jungle banks
         for (const s of [-1, 1]) B.box(420 / S, 6, 130 / S, 0, -6.5, s * 118 / S, { color: '#3f6b2c', tex: 'noise', noPhys: true, cast: false, rep: [40, 12] });
         for (let i = 0; i < 70; i++) {
@@ -1612,8 +1612,8 @@ export const MAPS = {
         // puffy cloud edges, a sea of clouds below, the sun
         for (const [cx, cz] of CL) for (let i = 0; i < 10; i++) { const a = i / 10 * PI * 2; B.sphere(2.2 + (i % 3) * 0.6, cx + Math.sin(a) * 4.2, -0.9 - (i % 2) * 0.5, cz + Math.cos(a) * 4.2, { color: '#ffffff', rough: 1, noPhys: true, cast: false }); }
         for (let i = 0; i < 50; i++) { const a = i * 2.39996, r = (45 + (i % 9) * 13) / S; B.sphere(6 + (i % 4) * 3, Math.sin(a) * r, -26 - (i % 5) * 3, Math.cos(a) * r, { color: i % 3 ? '#ffffff' : '#e6f0ff', rough: 1, noPhys: true, cast: false, recv: false, scale: [1.6, 0.6, 1.2] }); }
-        B.box(22, 6, 22, 0, -4.2, 0, { color: '#8c8170', tex: 'rock', noPhys: true, cast: false, rep: [6, 2] });
-        B.cyl(0.1, 11, 16, 0, -15, 0, { color: '#7d7262', tex: 'rock', noPhys: true, cast: false });
+        B.box(22, 6, 22, 0, -4.2, 0, { color: '#8c8170', tex: 'rock', noPhys: true, cast: false, rep: [6, 2], shell: true });
+        B.cyl(11, 0.1, 16, 0, -15, 0, { color: '#7d7262', tex: 'rock', noPhys: true, cast: false, open: true }); // the island's underside, tapering down
         B.sphere(14, 120 / S, 90, -160 / S, { color: '#fff6c2', emissive: '#fff1a8', ei: 1.5, basic: true, noPhys: true, cast: false });
         // storm clouds that gather over the strike spots
         for (let i = 0; i < 3; i++) { const m = B.sphere(3.2, 0, -80, 0, { ico: 1, flat: true, color: '#4a5266', rough: 1, noPhys: true, cast: false, scale: [1.6, 0.7, 1.3] }).mesh; m.visible = false; storm.push(m); }
@@ -1949,7 +1949,7 @@ export const MAPS = {
         for (let k = 0; k < 8; k++) { const rb = 0.7 + k * 0.75; rings.push(B.mesh(new THREE.CylinderGeometry(rb + 0.75, rb, 3.1, 18, 1, true), { material: fm[k % 2], noPhys: true, cast: false, recv: false, parent: funnel }, 0, k * 3 + 1.5, 0)); }
         B.mesh(new THREE.SphereGeometry(9, 16, 10), { color: '#6f6a60', noPhys: true, cast: false, recv: false, parent: funnel, scale: [1, 0.3, 1] }, 0, 25, 0);
         // the hill the farm stands on, fields and trees on the far banks, a farmhouse
-        B.box(32, 30, 32, 0, -16, 0, { color: '#6b5a44', tex: 'rock', noPhys: true, cast: false, rep: [6, 6] });
+        B.box(32, 30, 32, 0, -16, 0, { color: '#6b5a44', tex: 'rock', noPhys: true, cast: false, rep: [6, 6], shell: true });
         for (const s of [-1, 1]) B.box(420 / S, 6, 130 / S, 0, -6.5, s * 118 / S, { color: s > 0 ? '#86a84f' : '#9aa75a', tex: 'grass', noPhys: true, cast: false, rep: [40, 12] });
         for (let i = 0; i < 50; i++) {
           const side = i % 2 ? 1 : -1, x = ((i * 41) % 200 - 100) / S, z = side * (62 + ((i * 29) % 45)) / S, h = 5 + (i % 4) * 1.5;
@@ -2163,8 +2163,8 @@ export const MAPS = {
       const NH = 4, hx = [0, 0, 0, 0], hz = [0, 0, 0, 0], hk = [2, 2, 2, 2], hhit = [0, 0, 0, 0], seen = [0, 0, 0, 0];
       if (B.vis) {
         // the cliffs, the swamp's far banks with dead trees, a big moon, stars
-        B.box(32, 30, 32, 0, -16, 0, { color: '#3e3a44', tex: 'rock', noPhys: true, cast: false, rep: [6, 6] });
-        B.box(9, 30, 9, -26, -16, 0, { color: '#3e3a44', tex: 'rock', noPhys: true, cast: false, rep: [3, 6] });
+        B.box(32, 30, 32, 0, -16, 0, { color: '#3e3a44', tex: 'rock', noPhys: true, cast: false, rep: [6, 6], shell: true });
+        B.box(9, 30, 9, -26, -16, 0, { color: '#3e3a44', tex: 'rock', noPhys: true, cast: false, rep: [3, 6], shell: true });
         for (const s of [-1, 1]) B.box(420 / S, 6, 130 / S, 0, -6.5, s * 118 / S, { color: '#2c3a2a', tex: 'noise', noPhys: true, cast: false, rep: [40, 12] });
         for (let i = 0; i < 40; i++) {
           const side = i % 2 ? 1 : -1, x = ((i * 43) % 200 - 100) / S, z = side * (60 + ((i * 31) % 45)) / S, h = 6 + (i % 4) * 2;

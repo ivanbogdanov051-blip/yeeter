@@ -5,6 +5,15 @@ import { G } from './config.js';
 import { makeTex, texSet, setTexRes, addTP, tpOffset, TP_KINDS } from './textures.js';
 export { makeTex, texSet };
 
+// a box with no top or bottom face, seen from both sides: the rock under a floor of breakable slabs.
+// A slab that breaks leaves a hole you can see down through, not a fake floor just below it.
+function shellBox(w, h, d) {
+  const g = new THREE.BoxGeometry(w, h, d), idx = [];
+  for (const gr of g.groups) if (gr.materialIndex !== 2 && gr.materialIndex !== 3) for (let k = gr.start; k < gr.start + gr.count; k++) idx.push(g.index.getX(k));
+  g.setIndex(idx); g.clearGroups();
+  return g;
+}
+
 export class Builder {
   constructor(world, scene, low = false) {
     this.world = world; this.scene = scene; this.vis = !!scene; this.phys = !!world; this.low = low;
@@ -96,7 +105,7 @@ export class Builder {
     }
     if (this.vis && !o.noVis) {
       if (o.tex && !o.rep && o.texScale !== 0 && !TP_KINDS.has(o.tex)) o = { ...o, rep: [Math.max(1, Math.round(w / (o.texScale || 3))), Math.max(1, Math.round(d / (o.texScale || 3)))] };
-      mesh = this.mesh(new THREE.BoxGeometry(w, h, d), o, x, y, z);
+      mesh = this.mesh(o.shell ? shellBox(w, h, d) : new THREE.BoxGeometry(w, h, d), o.shell ? { ...o, side: true } : o, x, y, z);
     }
     if (this.phys && !o.noPhys) body = this.body(new CANNON.Box(new CANNON.Vec3(w / 2, h / 2, d / 2)), o, x, y, z);
     return this.done({ mesh, body, shape: body ? this._shape : null, comp: o.comp || null }, o, x, y, z, Math.hypot(w, h, d) / 2, w * h * d, [w / 2, h / 2, d / 2]);
