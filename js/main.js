@@ -405,8 +405,10 @@ hooks.join = async () => {
   if (app.iuRole && room.joined) return true;
   const ok = await iuOnline();
   if (!ok) return false;
-  for (let i = 0; i < 200 && !/^game:(host|guest)/.test(hooks.state()); i++) await new Promise(r => setTimeout(r, 100));
-  return /^game:(host|guest)/.test(hooks.state());
+  // joined = in the room with the room's lobby on screen (a guest gets the welcome first, then the lobby)
+  const inRoom = () => /^game:(host|guest):(?!start:)/.test(hooks.state());
+  for (let i = 0; i < 200 && !inRoom(); i++) await new Promise(r => setTimeout(r, 100));
+  return inRoom();
 };
 // one action another player sees: vote for the next map, with the vote card's own handler
 hooks.send = () => {

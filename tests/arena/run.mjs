@@ -304,7 +304,7 @@ if (want('net')) {
   const A2 = await open('p-alice', A.ctx);
   await press(A2, '#bSolo'); await until(async () => (await T(A2.page)).startsWith('game:local'));
   await call(A2, 'join');
-  const rejoin = await until(async () => (await T(A2.page)).startsWith('game:guest'), 20000);
+  const rejoin = await until(async () => /^game:guest:(?!start:)/.test(await T(A2.page)), 20000); // the lobby has arrived, not just the welcome
   const r4 = await call(A2, 'received'); await call(B, 'send');
   const r5 = await until(async () => { const v = await call(A2, 'received'); return v > r4 && v; });
   report('net: the old host comes back as a guest of the new host, actions still arrive', !!rejoin && !!r5, `${await T(A2.page)}, received ${r4}→${r5}`);
