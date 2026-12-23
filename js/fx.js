@@ -69,6 +69,7 @@ class PointSys {
 
 const C = (h) => new THREE.Color(h);
 const WHITE = C('#ffffff'), DUST = C('#d8cbb5'), FIRE1 = C('#ffcf40'), FIRE2 = C('#ff6a1a'), SMOKE = C('#555555'), STAR = C('#ffe866');
+const VIO1 = C('#b388ff'), VIO2 = C('#e8dcff'), VOID = C('#12041f');
 const tmpC = new THREE.Color();
 const rnd = (a = 1) => (Math.random() - 0.5) * 2 * a;
 
@@ -133,6 +134,15 @@ export class FX {
       this.add.add(x + rnd(0.3 * s), y + rnd(0.2 * s), z + rnd(0.3 * s), rnd(0.6), 2 + Math.random() * 2, rnd(0.6), 0.4 + Math.random() * 0.3, 0.9 * s, 0.1, Math.random() < 0.5 ? FIRE1 : FIRE2, 2, 1, 0.9);
     }
   }
+  // light swirling into a point, round a dark core (the black hole)
+  vortex(x, y, z, r) {
+    const n = Math.ceil(10 * this.k), life = 0.9;
+    for (let i = 0; i < n; i++) {
+      const a = Math.random() * Math.PI * 2, d = r * (0.35 + Math.random() * 0.65), px = x + Math.sin(a) * d, pz = z + Math.cos(a) * d, py = y + rnd(1.4);
+      this.add.add(px, py, pz, (x - px) / life + Math.cos(a) * d * 1.6, (y - py) / life, (z - pz) / life - Math.sin(a) * d * 1.6, life, 0.34, 0.04, Math.random() < 0.5 ? VIO1 : VIO2, 0, 0.5, 1);
+    }
+    this.norm.add(x + rnd(0.3), y + rnd(0.3), z + rnd(0.3), 0, 0, 0, 0.5, 1.8, 2.8, VOID, 0, 0, 0.7);
+  }
   ring(x, y, z, r, color = '#ffffff', dur = 0.45, op = 0.8) {
     const ring = this.rings.find(q => q.t >= q.d) || this.rings[0];
     ring.t = 0; ring.d = dur; ring.r = r; ring.op = op;
@@ -150,6 +160,12 @@ export class FX {
 
   // ---- composite effects
   explosion(x, y, z, r, kind = 0) {
+    if (kind === 3) { // a firework: rings and sparks of colour, a pop of confetti, hardly any smoke
+      for (const c of ['#ff3fa4', '#3fe0ff', '#ffd32a', '#57ff7a']) this.sparks(x, y, z, 16, c, 11, 0.9, 0.2, -5);
+      this.confetti(x, y, z, 40); this.ring(x, y, z, r * 1.2, '#ff8ad8', 0.45); this.flashAt(x, y + 0.5, z, 6);
+      for (let i = 0; i < Math.ceil(4 * this.k); i++) this.norm.add(x + rnd(0.5), y, z + rnd(0.5), rnd(1), 1, rnd(1), 1.2, 1, 2.5, SMOKE, 0.2, 1, 0.35);
+      return;
+    }
     const n = Math.ceil(26 * this.k);
     for (let i = 0; i < n; i++) {
       const a = Math.random() * Math.PI * 2, e = Math.random() * 1.2, sp = 4 + Math.random() * r * 2.2;

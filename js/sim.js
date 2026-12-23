@@ -33,6 +33,12 @@ const EVENTS = {
   hyper: ['⚡', 'HYPER SPEED', 'Everyone is super fast!', 10],
   airstrike: ['✈️', 'AIRSTRIKE', 'TNT incoming. Scatter!', 6],
   quake: ['🌋', 'EARTHQUAKE', 'The ground is shaking apart!', 5],
+  meteor: ['☄️', 'METEOR SHOWER', 'Look up!', 7],
+  rain: ['🍌', 'BANANA RAIN', 'Watch your step...', 7],
+  bowling: ['🎳', 'BOWLING NIGHT', 'Bowling balls incoming. Jump!', 8],
+  pogo: ['🦘', 'POGO PARTY', 'Everyone bounces!', 9],
+  mega: ['💥', 'MEGA HITS', 'Every hit sends people flying!', 10],
+  blackhole: ['🕳️', 'BLACK HOLE', "Don't get sucked in!", 8],
 };
 
 export class Sim {
@@ -48,7 +54,7 @@ export class Sim {
     this.traction = this.def.traction ?? 1;
     this.t = 0; this.playT = 0; this.tick = 0;
     this.actors = []; this.objs = []; this.nextObjId = 1; this.respawnQ = [];
-    this.hitQ = []; this.boomQ = [];
+    this.hitQ = []; this.boomQ = []; this.splatQ = [];
     this.phase = this.lobby ? 'play' : 'intro';
     this.introLen = this.lobby ? 0 : 7; // a "get ready" look at the map, then 5-4-3-2-1
     this.timeLimit = MODES[modeId]?.time ?? 0;
@@ -65,7 +71,7 @@ export class Sim {
     // destruction & chaos events
     this.brk = this.B.brk; this.brkQ = []; this.broken = []; this.brkShape = new Map(); this.collapseQ = [];
     this.initBreakables(); this.initDecay();
-    this.ev = null; this.evT = 26 + this.rng() * 10; this.evWind = { x: 0, z: 0 }; this.wind = { x: 0, z: 0 }; this.spdMul = 1; this.tracMul = 1;
+    this.ev = null; this.evT = 26 + this.rng() * 10; this.evWind = { x: 0, z: 0 }; this.wind = { x: 0, z: 0 }; this.spdMul = 1; this.tracMul = 1; this.powMul = 1; this.lastEv = null;
   }
   fx(...e) { this.host.fx(e); }
   // cheap per-tick guard: clamp runaway spins and repair any NaN ragdoll/object before it spreads
@@ -241,6 +247,7 @@ export class Sim {
   }
 
   updateActor(a, dt, frozen) {
+    if (a.pieT > 0) a.pieT -= dt;
     if (a.state === 'dead' || a.state === 'fin') {
       if (!a.out && a.respawnT > 0) {
         a.respawnT -= dt;
@@ -273,7 +280,7 @@ export class Sim {
     let mx = frozen ? 0 : inp.mx, mz = frozen ? 0 : inp.mz;
     const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
     const charging = !!a.chg;
-    const spd = RUN * this.spdMul * (1 + 0.07 * this.up(a, 'spd')) * this.carryMul(a) * (charging ? 0.6 : 1) * (a.rageT > 0 ? 1.22 : 1) * (a.zom ? 1.07 : 1) * (a.blowOn ? 0.55 : 1);
+    const spd = RUN * this.spdMul * (a.pieT > 0 ? 0.7 : 1) * (1 + 0.07 * this.up(a, 'spd')) * this.carryMul(a) * (charging ? 0.6 : 1) * (a.rageT > 0 ? 1.22 : 1) * (a.zom ? 1.07 : 1) * (a.blowOn ? 0.55 : 1);
     const fx = Math.sin(a.yaw), fz = Math.cos(a.yaw);
     if (a.dashT > 0) {
       a.dashT -= dt;
@@ -598,7 +605,11 @@ export class Sim {
       ob.body.angularVelocity.set((this.rng() - 0.5) * 10, (this.rng() - 0.5) * 10, (this.rng() - 0.5) * 10);
       ob.body.wakeUp();
       ob.thrower = a.id; ob.thrownT = this.t;
-      if (!gentle) { ob.armed = true; const p = ob.body.position; this.fx('throw', p.x, p.y, p.z, charge, a.id, 0); }
+      if (!gentle) {
+        ob.armed = true; const p = ob.body.position; this.fx('throw', p.x, p.y, p.z, charge, a.id, 0);
+        if (ob.type === 'firework') ob.fuse = 1.5;
+        if (ob.type === 'boomerang') { ob.boom = true; ob.body.velocity.y = Math.min(ob.body.velocity.y, 3); }
+      }
     }
     if (!gentle && a.state === 'stand') {
       const m = h.kind === 'p' ? 70 : OBJ[h.o.type].mass, v = h.kind === 'p' ? pw : pw * clamp(Math.sqrt(12 / m), 0.35, 1.4);
@@ -636,6 +647,7 @@ export class Sim {
       ob.body.velocity.x += fx * pw * mf; ob.body.velocity.y += (3 + 3 * c) * mf; ob.body.velocity.z += fz * pw * mf;
       ob.body.wakeUp(); ob.thrower = a.id; ob.thrownT = this.t; ob.armed = true;
     }
+    this.blastBreak(cp.x + fx * 1.1, cp.y + 0.2, cp.z + fz * 1.1, 1.1, 6 + 18 * c, a.id, 0);
   }
   // ---------------------------------------------------------------- shop abilities
   aimDir(a) {
@@ -1129,6 +1141,7 @@ export class Sim {
     }
     if (o.frozen > 0 && o.state === 'rag' && Math.hypot(vx, vy, vz) > 8) { o.frozen = 0; o.stun = Math.min(o.stun, 1); const p = o.parts[1].position; this.fx('crack', p.x, p.y, p.z); }
     if (by != null && by !== o.id) o.lastHit = { by, t: this.t };
+    if (this.powMul !== 1 && by != null) { vx *= this.powMul; vy *= this.powMul; vz *= this.powMul; if (!(o.shieldT > 0)) force = true; }
     const wt = this.up(o, 'wt');
     if (wt) { const f = 1 - 0.06 * wt; vx *= f; vy *= f; vz *= f; }
     const mag = Math.hypot(vx, vy, vz);
@@ -1244,10 +1257,11 @@ export class Sim {
       const b = h.body, ud = b.ud || {};
       if (ud.kind === 'obj') {
         const ob = ud.obj; if (ob.heldBy || ob.dead) continue;
-        if (ob.thrower === a.id && this.t - ob.thrownT < 0.5) continue; // your own throw can't floor you
+        if (ob.thrower === a.id && (this.t - ob.thrownT < 0.5 || ob.type === 'boomerang')) continue; // your own throw can't floor you
         const d = OBJ[ob.type];
         if (d.explode) { if (d.explode >= 2 || (ob.armed && h.imp > 3)) this.boomQ.push(ob); continue; }
         if (ob.type === 'bomb') { this.catchBomb(a, ob); continue; }
+        if (ob.type === 'pie') { if (ob.armed && b.velocity.length() > 3) this.pieHit(a, ob); continue; }
         if (h.imp > d.knockV && b.velocity.length() > d.knockV * 0.85) {
           const v = b.velocity, m = clamp(d.mass / 25, 0.5, 1.4);
           const by = ob.thrower != null && this.t - ob.thrownT < 5 ? ob.thrower : null;
@@ -1255,7 +1269,7 @@ export class Sim {
           const p = b.position;
           if (ob.type === 'fish') this.fx('slap', p.x, p.y, p.z);
           else if (ob.type === 'duck') this.fx('squeak', p.x, p.y, p.z);
-          else if (ob.type === 'beach') this.fx('boing', p.x, p.y, p.z);
+          else if (ob.type === 'beach' || ob.type === 'tire') this.fx('boing', p.x, p.y, p.z);
         }
       } else if (ud.kind === 'part') {
         const o = ud.actor; if (o === a || o.heldBy) continue;
@@ -1283,6 +1297,8 @@ export class Sim {
         this.knock(a, dx / hd * ud.hazard + b.velocity.x * 0.5, 7, dz / hd * ud.hazard + b.velocity.z * 0.5, null, 2, true);
       }
     }
+    const sq = this.splatQ; this.splatQ = [];
+    for (const ob of sq) if (!ob.dead) this.splat(ob);
     const bq = this.boomQ; this.boomQ = [];
     for (const ob of bq) this.explodeObj(ob);
     const dq = this.brkQ; this.brkQ = [];
@@ -1331,8 +1347,49 @@ export class Sim {
       if (d.explode >= 2) { if (!(other && other.kind === 'obj' && OBJ[other.obj.type].explode >= 2)) this.boomQ.push(ob); }
       else if (ob.armed && Math.abs(e.contact.getImpactVelocityAlongNormal()) > 4) this.boomQ.push(ob);
     });
+    // watermelons burst on a hard landing (thrown, or from high up); a thrown pie splats on anything
+    if (d.burst || type === 'pie') body.addEventListener('collide', (e) => {
+      if (ob.heldBy || ob.dead || (type === 'pie' && !ob.armed)) return;
+      if (e.body.ud?.actor && e.body.ud.actor.id === ob.thrower && this.t - ob.thrownT < 0.5) return; // leaving the thrower's hands
+      if (Math.abs(e.contact.getImpactVelocityAlongNormal()) > (type === 'pie' ? 3 : ob.armed ? 6.5 : 11)) this.splatQ.push(ob);
+    });
     this.world.addBody(body); this.objs.push(ob);
     return ob;
+  }
+  splat(ob) {
+    const p = ob.body.position, v = ob.body.velocity, x = p.x, y = p.y, z = p.z, vx = v.x, vz = v.z;
+    this.removeObj(ob);
+    if (ob.type !== 'watermelon') { this.fx('splat', x, y, z, 1); return; }
+    this.fx('splat', x, y, z, 0);
+    for (let k = 0; k < 4 && this.objs.length < 62; k++) {
+      const an = this.rng() * Math.PI * 2;
+      this.spawnObj('melon', x + Math.sin(an) * 0.2, y + 0.2, z + Math.cos(an) * 0.2, vx * 0.3 + Math.sin(an) * 4, 3 + this.rng() * 3, vz * 0.3 + Math.cos(an) * 4, { life: 12 });
+    }
+    // the juicy burst shoves anyone right next to it
+    for (const a of this.actors) {
+      if (a.state !== 'stand') continue;
+      const q = a.ctrl.position, dx = q.x - x, dz = q.z - z, d = Math.hypot(dx, dz);
+      if (d < 1.8 && Math.abs(q.y - y) < 2) this.knock(a, dx / (d || 1) * 7, 4, dz / (d || 1) * 7, ob.thrower, 1.2);
+    }
+  }
+  pieHit(a, ob) {
+    const p = a.ctrl.position, v = ob.body.velocity;
+    this.removeObj(ob);
+    a.pieT = 3;
+    this.knock(a, v.x * 0.25, 2, v.z * 0.25, ob.thrower, 0.6);
+    this.fx('pie', p.x, p.y + 0.6, p.z, a.id);
+  }
+  // a thrown boomerang glides out, then turns and flies back into its thrower's hands
+  boomerang(ob, dt) {
+    const a = this.actorById(ob.thrower), T = this.t - ob.thrownT, v = ob.body.velocity;
+    if (!a || a.state !== 'stand' || T > 3.2) { ob.boom = false; return; }
+    ob.body.angularVelocity.set(0, 22, 0);
+    v.y -= this.world.gravity.y * 0.85 * dt; // it glides
+    if (T < 0.5) return;
+    const c = this.chestPos(a), dx = c.x - ob.body.position.x, dy = c.y - ob.body.position.y, dz = c.z - ob.body.position.z, d = Math.hypot(dx, dy, dz) || 0.01;
+    if (d < 1.3) { ob.boom = false; if (!a.holding && !a.heldBy) this.grabObj(a, ob); return; }
+    const k = Math.min(1, dt * 3);
+    v.x += (dx / d * 15 - v.x) * k; v.y += (dy / d * 15 - v.y) * k; v.z += (dz / d * 15 - v.z) * k;
   }
   removeObj(ob) {
     if (ob.dead) return;
@@ -1347,13 +1404,13 @@ export class Sim {
     const p = ob.body.position, x = p.x, y = p.y, z = p.z;
     const by = ob.thrower != null && this.t - ob.thrownT < 6 ? ob.thrower : null;
     this.removeObj(ob);
-    const [r, pw] = ob.type === 'tnt' ? [4.6, 17] : ob.type === 'meteor' ? [4.5, 15] : [3.4, 12];
+    const [r, pw] = ob.type === 'tnt' ? [4.6, 17] : ob.type === 'meteor' ? [4.5, 15] : ob.type === 'firework' ? [3.2, 13] : [3.4, 12];
     this.explode(x, y, z, r, pw, by, ob.type);
   }
   explode(x, y, z, r, pw, by, kind = 'tnt') {
-    this.fx('boom', x, y, z, r, kind === 'lavabomb' ? 1 : kind === 'meteor' ? 2 : 0);
-    // TNT tears up everything; map hazards (meteors, lava bombs) mostly chip the floor so it wears down slowly
-    this.blastBreak(x, y, z, r * 1.45, kind === 'tnt' ? 100 : 55, by, kind === 'tnt' ? 1 : 0.45);
+    this.fx('boom', x, y, z, r, kind === 'lavabomb' ? 1 : kind === 'meteor' ? 2 : kind === 'firework' ? 3 : 0);
+    // TNT tears up everything; map hazards (meteors, lava bombs) and fireworks mostly chip the floor so it wears down slowly
+    this.blastBreak(x, y, z, r * 1.7, kind === 'tnt' ? 130 : kind === 'firework' ? 70 : 60, by, kind === 'tnt' ? 1 : 0.45);
     for (const o of this.actors) {
       if (o.state === 'dead' || o.state === 'fin') continue;
       const p = this.chestPos(o), dx = p.x - x, dy = p.y - y + 0.8, dz = p.z - z, d = Math.hypot(p.x - x, p.y - y, p.z - z);
@@ -1381,6 +1438,12 @@ export class Sim {
       if (ob.fuse > 0) { ob.fuse -= dt; if (ob.fuse <= 0) { this.explodeObj(ob); continue; } }
       if (ob.life && ob.age > ob.life) { this.removeObj(ob); continue; }
       const p = ob.body.position, w = this.wind, om = OBJ[ob.type].mass;
+      if (ob.type === 'firework' && ob.armed && !ob.heldBy && this.t - ob.thrownT < 0.9) {
+        // rocket: speeds up along its flight and barely drops
+        const v = ob.body.velocity, s = Math.hypot(v.x, v.y, v.z) || 1;
+        v.x += v.x / s * 18 * dt; v.y += v.y / s * 18 * dt - this.world.gravity.y * 0.7 * dt; v.z += v.z / s * 18 * dt;
+      }
+      if (ob.boom && !ob.heldBy) this.boomerang(ob, dt);
       if (w && (w.x || w.z) && om < 10 && !ob.heldBy) { const k = 1.6 / Math.sqrt(om) * dt; ob.body.velocity.x += w.x * k; ob.body.velocity.z += w.z * k; if (Math.abs(w.x) + Math.abs(w.z) > 0.5) ob.body.wakeUp(); }
       if (p.y < ky - 2 || Math.hypot(p.x - c[0], p.z - c[1]) > bound) {
         if (ob.type === 'lavabomb' || ob.type === 'meteor') { this.removeObj(ob); continue; }
@@ -2019,6 +2082,8 @@ export class Sim {
 
   // ---------------------------------------------------------------- destruction
   initBreakables() {
+    // walls, crates and structures break about 40% sooner than their map says; floors a bit sooner
+    for (const e of this.brk) e.hp = e.hp0 = Math.max(6, Math.round(e.hp0 * (e.floor ? 0.85 : 0.6)));
     for (const e of this.brk) {
       for (const b of e.bodies) { b.ud.brkE = e; this.listenBrk(b); }
       for (const s of e.shapes) { this.brkShape.set(s.shape, e); this.listenBrk(s.body); }
@@ -2036,14 +2101,14 @@ export class Sim {
       if (!e || e.dead) return;
       const ud = ev.body.ud; if (!ud) return;
       const imp = Math.abs(c.getImpactVelocityAlongNormal());
-      if (imp < 5.5) return;
+      if (imp < 4.5) return;
       let m = 0, by = null;
       if (ud.kind === 'part') { const o = ud.actor; m = o.cannon ? 1.5 : 0.8; by = this.t - o.thrownT < 4 ? o.thrownBy : null; }
       else if (ud.kind === 'obj') { m = clamp(OBJ[ud.obj.type].mass / 9, 0.4, 4); by = ud.obj.thrower; }
       else if (ud.kind === 'ctrl') { const a = ud.actor; if (a.dashT <= 0 && a.kickT <= 0 && a.slideT <= 0) return; m = 1.4; by = a.id; }
       else return;
       // floors shrug off people landing on them; walls, crates and rocks take the full hit
-      this.brkQ.push([e, (imp - 4.5) * m * (e.floor ? 0.35 : 1), by]);
+      this.brkQ.push([e, (imp - 3.5) * m * (e.floor ? 0.4 : 1.5), by]);
     });
   }
   brkPos(e) {
@@ -2078,10 +2143,11 @@ export class Sim {
     this.broken.push(e.i);
     this.fx('break', e.i, p[0], p[1], p[2], e.r, e.color);
     // chunks of rubble you can pick up and throw
-    const n = e.floor ? 0 : clamp(Math.round(e.vol / 1.1), 1, 4);
-    for (let k = 0; k < n && this.objs.length < 56; k++) {
-      const an = this.rng() * Math.PI * 2;
-      this.spawnObj('rubble', p[0] + Math.sin(an) * e.r * 0.35, p[1] + 0.25 * k, p[2] + Math.cos(an) * e.r * 0.35, Math.sin(an) * 3, 2.5 + this.rng() * 2, Math.cos(an) * 3, { life: 20 });
+    const n = e.floor ? 0 : clamp(Math.round(e.vol / 0.7), 2, 6);
+    for (let k = 0; k < n && this.objs.length < 64; k++) {
+      const an = this.rng() * Math.PI * 2, sp = 3 + this.rng() * 3;
+      const ob = this.spawnObj('rubble', p[0] + Math.sin(an) * e.r * 0.35, p[1] + (this.rng() - 0.3) * e.he[1], p[2] + Math.cos(an) * e.r * 0.35, Math.sin(an) * sp, 3 + this.rng() * 4, Math.cos(an) * sp, { life: 14 });
+      ob.body.angularVelocity.set((this.rng() - 0.5) * 12, (this.rng() - 0.5) * 12, (this.rng() - 0.5) * 12);
     }
     for (const o of this.objs) o.body.wakeUp();
     for (const a of this.actors) {
@@ -2155,13 +2221,16 @@ export class Sim {
     if (!this.host.chaos) return;
     this.evT -= dt; if (this.evT > 0) return;
     this.evT = 30 + this.rng() * 16;
-    const opts = Object.keys(EVENTS).filter(k => !(k === 'lowgrav' && this.mapId === 'moon') && !(k === 'slippery' && this.mapId === 'ice'));
+    // not the same one twice in a row, and not one the map already does all the time
+    const opts = Object.keys(EVENTS).filter(k => k !== this.lastEv && !((k === 'lowgrav' || k === 'meteor') && this.mapId === 'moon') && !(k === 'slippery' && this.mapId === 'ice'));
     this.evStart(opts[Math.floor(this.rng() * opts.length)]);
   }
   evStart(k) {
     const d = EVENTS[k];
-    this.ev = { k, left: d[3], t: 0, next: 0 };
+    this.ev = { k, left: d[3], t: 0, next: 0 }; this.lastEv = k;
     this.announce(d[0] + ' ' + d[1] + '!', d[2]);
+    if (k === 'mega') this.powMul = 1.7;
+    if (k === 'blackhole') { const s = this.spawnPoint(Math.floor(this.rng() * 8)); this.ev.at = [s[0], s[1] + 1.6, s[2]]; this.fx('shake', 0.6); }
     if (k === 'lowgrav') this.world.gravity.y = this.baseGravity * 0.4;
     if (k === 'gust') { const an = this.rng() * Math.PI * 2; this.evWind.x = Math.sin(an) * 5.5; this.evWind.z = Math.cos(an) * 5.5; }
     if (k === 'slippery') this.tracMul = 0.22;
@@ -2190,10 +2259,78 @@ export class Sim {
       const alive = this.brk.filter(e => !e.dead);
       for (let i = 0; i < 2 && alive.length; i++) this.damagePiece(alive[Math.floor(this.rng() * alive.length)], 14, null);
     }
+    if (ev.k === 'meteor' && ev.t >= ev.next) {
+      ev.next = ev.t + 0.55;
+      if (this.objs.length < 58) {
+        const to = this.evTarget(4), b = this.rng() * Math.PI * 2, T = 1.7, g = this.world.gravity.y, from = [to[0] + Math.sin(b) * 20, to[1] + 38, to[2] + Math.cos(b) * 20];
+        this.spawnObj('meteor', from[0], from[1], from[2], (to[0] - from[0]) / T, (to[1] - from[1]) / T - 0.5 * g * T, (to[2] - from[2]) / T);
+      }
+    }
+    if (ev.k === 'rain' && ev.t >= ev.next) {
+      ev.next = ev.t + 0.22;
+      if (this.objs.length < 54) { const to = this.evTarget(7), r = this.rng(); this.spawnObj(r < 0.7 ? 'banana' : r < 0.85 ? 'duck' : 'fish', to[0], to[1] + 16 + this.rng() * 6, to[2], 0, -6, 0, { life: 15 }); }
+    }
+    // bowling balls come rolling in fast from one side: they floor anyone they hit and smash walls
+    if (ev.k === 'bowling' && ev.t >= ev.next) {
+      ev.next = ev.t + 0.8;
+      if (this.objs.length < 56) {
+        const to = this.evTarget(2), b = this.rng() * Math.PI * 2, dx = Math.sin(b), dz = Math.cos(b), x = to[0] - dx * 9, y = to[1] + 1.2, z = to[2] - dz * 9;
+        const ob = this.spawnObj('bowling', x, y, z, dx * 17, 0, dz * 17, { life: 6 });
+        ob.body.angularVelocity.set(dz * 40, 0, -dx * 40);
+        this.fx('pop', x, y, z);
+      }
+    }
+    // everyone (and everything loose) bounces like they're on springs
+    if (ev.k === 'pogo') {
+      for (const a of this.actors) {
+        if (a.state !== 'stand' || !a.grounded || a.hang || a.heldBy || a.ctrl.velocity.y > 1) continue;
+        a.ctrl.velocity.y = 8.5 + this.rng() * 2; a.grounded = false; a.coyote = 0;
+        if (this.rng() < 0.2) { const p = a.ctrl.position; this.fx('boing', p.x, p.y - CTRL_FOOT, p.z); }
+      }
+      if (ev.t >= ev.next) {
+        ev.next = ev.t + 0.5;
+        for (const o of this.objs) if (!o.heldBy && !OBJ[o.type].explode && Math.abs(o.body.velocity.y) < 0.3 && o.body.velocity.length() < 1.5) { o.body.velocity.y = 6 + this.rng() * 3; o.body.wakeUp(); }
+      }
+    }
+    // a black hole opens over a spawn: it drags people and things in, and spits out whoever gets to the middle
+    if (ev.k === 'blackhole') {
+      const [hx, hy, hz] = ev.at, R = 14;
+      if (ev.t >= ev.next) { ev.next = ev.t + 0.12; this.fx('vortex', hx, hy, hz, R * 0.5); }
+      const pull = (v, x, y, z, f) => {
+        const dx = hx - x, dy = hy - y, dz = hz - z, d = Math.hypot(dx, dy, dz); if (d > R || d < 0.01) return -1;
+        const s = (1 - d / R) * f * dt; v.x += dx / d * s; v.y += dy / d * s * 0.5; v.z += dz / d * s; return d;
+      };
+      for (const a of this.actors) {
+        if ((a.state !== 'stand' && a.state !== 'rag') || a.heldBy || a.prot > 1.4) continue;
+        let d = -1;
+        if (a.state === 'stand') d = pull(a.ctrl.velocity, a.ctrl.position.x, a.ctrl.position.y, a.ctrl.position.z, this.has(a, 'sticky') ? 45 : 110);
+        else for (const p of a.parts) { const dd = pull(p.velocity, p.position.x, p.position.y, p.position.z, 60); if (dd >= 0) { d = d < 0 ? dd : Math.min(d, dd); p.wakeUp(); } }
+        if (d >= 0 && d < 2.2 && (a.holeT || 0) < this.t) {
+          a.holeT = this.t + 1.2;
+          const an = this.rng() * Math.PI * 2, c = this.chestPos(a);
+          this.knock(a, Math.sin(an) * 13, 13, Math.cos(an) * 13, null, 1.6, true); this.fx('hit', c.x, c.y, c.z, 1.5);
+        }
+      }
+      for (const o of this.objs) if (!o.heldBy && pull(o.body.velocity, o.body.position.x, o.body.position.y, o.body.position.z, 90 / Math.sqrt(OBJ[o.type].mass)) >= 0) o.body.wakeUp();
+    }
   }
   evEnd() {
-    this.world.gravity.y = this.baseGravity; this.evWind.x = this.evWind.z = 0; this.tracMul = 1; this.spdMul = 1;
+    if (this.ev.k === 'blackhole') { const [x, y, z] = this.ev.at; this.fx('shock', x, y, z, 6); this.fx('shake', 0.5); }
+    this.world.gravity.y = this.baseGravity; this.evWind.x = this.evWind.z = 0; this.tracMul = 1; this.spdMul = 1; this.powMul = 1;
     this.ev = null;
+  }
+  // where a falling or rolling event thing should go: at someone standing (usually), else near a spawn. [x, floor y, z]
+  evTarget(spread) {
+    const st = this.actors.filter(a => a.state === 'stand');
+    if (st.length && this.rng() < 0.6) { const p = st[Math.floor(this.rng() * st.length)].ctrl.position; return [p.x + (this.rng() - 0.5) * spread, p.y - CTRL_FOOT, p.z + (this.rng() - 0.5) * spread]; }
+    const s = this.spawnPoint(Math.floor(this.rng() * 8));
+    return [s[0] + (this.rng() - 0.5) * spread * 1.6, s[1], s[2] + (this.rng() - 0.5) * spread * 1.6];
+  }
+  // bots: a spot to run to, away from an event that's about to get them (the black hole)
+  evDanger(x, y, z) {
+    if (this.ev?.k !== 'blackhole') return null;
+    const [hx, , hz] = this.ev.at, dx = x - hx, dz = z - hz, d = Math.hypot(dx, dz) || 0.01;
+    return d < 10 ? [x + dx / d * 7, z + dz / d * 7] : null;
   }
 
   // ---------------------------------------------------------------- network
@@ -2240,7 +2377,7 @@ export class Sim {
     dv.setUint16(o, objs.length); o += 2;
     for (const ob of objs) {
       dv.setUint16(o, ob.id); o += 2;
-      dv.setUint8(o, OBJ[ob.type].id | (ob.armed && ob.type === 'tnt' ? 128 : 0)); o += 1;
+      dv.setUint8(o, OBJ[ob.type].id | (ob.armed && (ob.type === 'tnt' || ob.type === 'firework') ? 128 : 0)); o += 1;
       const p = ob.body.position, q = ob.body.quaternion;
       i16(p.x * 100); i16(p.y * 100); i16(p.z * 100);
       i16(q.x * 32767); i16(q.y * 32767); i16(q.z * 32767); i16(q.w * 32767);

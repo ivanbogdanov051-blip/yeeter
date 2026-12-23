@@ -114,6 +114,44 @@ function slabRing(B, r0, r1, rings, top, h, o, alt = o) {
     }
   }
 }
+// ---- walls and structures that fit each map: cover to hide behind and climb on, until someone smashes through.
+// Every panel is its own breakable piece (marked `wall`), so a blast or a thrown body punches a gap; panels standing
+// on crumbling floor tiles fall with them (the sim links pieces that rest on each other).
+// one breakable made of parts; x/z map-local (scaled here), hw/hd half-sizes in map-local units, y/hh in metres
+function piece(B, hp, parts, x, y, z, hw, hh, hd, color, comp) {
+  const S = B.s, e = B.brkAdd(hp, parts, { x: x * S, y, z: z * S, r: Math.hypot(hw * S, hh, hd * S), vol: 8 * hw * hh * hd * S * S, he: [hw * S, hh, hd * S], color, comp });
+  e.wall = true; return e;
+}
+// a straight wall from (x0, z0) to (x1, z1) standing on y0, cut into panels about `seg` long.
+// h: height, or (i, n) => height of panel i (ruins); o.t: thickness in metres (it doesn't grow with the map);
+// o.skip: panels to leave out (doorways); o.deco(x, z, top, ry, len) => look-only parts that go with the panel
+let wallRun = 0;
+function wall(B, x0, z0, x1, z1, y0, h, o) {
+  const run = ++wallRun, S = B.s, dx = x1 - x0, dz = z1 - z0, len = Math.hypot(dx, dz), n = Math.max(1, Math.round(len / (o.seg || 2)));
+  const ry = Math.abs(dz) < 1e-6 ? 0 : Math.atan2(-dz, dx), c = Math.abs(Math.cos(ry)), s = Math.abs(Math.sin(ry)), t = (o.t || 0.45) / S, pl = len / n - 0.06;
+  for (let i = 0; i < n; i++) {
+    if (o.skip?.includes(i)) continue;
+    const u = (i + 0.5) / n, x = x0 + dx * u, z = z0 + dz * u, hh = typeof h === 'function' ? h(i, n) : h;
+    const parts = [B.box(pl, hh, t, x, y0 + hh / 2, z, { ...o.mat, ry, comp: o.comp })];
+    if (o.deco) parts.push(...o.deco(x, z, y0 + hh, ry, pl, i));
+    piece(B, o.hp || 30, parts, x, y0 + hh / 2, z, (c * pl + s * t) / 2, hh / 2, (s * pl + c * t) / 2, o.mat.color, o.comp).run = run;
+  }
+}
+// two posts and a beam across the top: walk under it, or knock both posts out and it comes down
+function arch(B, x, z, along, span, h, o) {
+  const S = B.s, pw = (o.post || 0.7) / S, bh = o.beam || 0.6, hs = span / 2 + pw / 2, ax = along === 'x';
+  for (const sd of [-1, 1]) {
+    const px = ax ? x + sd * hs : x, pz = ax ? z : z + sd * hs;
+    piece(B, o.hp || 50, [B.box(pw, h, pw, px, h / 2, pz, o.mat)], px, h / 2, pz, pw / 2, h / 2, pw / 2, o.mat.color);
+  }
+  const L = span + pw * 2 + 0.3 / S, parts = [B.box(ax ? L : pw * 1.2, bh, ax ? pw * 1.2 : L, x, h + bh / 2, z, o.beamMat || o.mat)];
+  if (o.deco) parts.push(...o.deco(x, z, h + bh));
+  piece(B, o.hp || 50, parts, x, h + bh / 2, z, ax ? L / 2 : pw * 0.6, bh / 2, ax ? pw * 0.6 : L / 2, (o.beamMat || o.mat).color);
+}
+// a barrel / drum (cylinder standing up); returns the piece
+function drum(B, x, y0, z, r, h, o) {
+  return piece(B, o.hp || 18, [B.cyl(r / B.s, r / B.s, h, x, y0 + h / 2, z, { ...o.mat, comp: o.comp }), ...(o.deco ? o.deco(x, y0 + h, z) : [])], x, y0 + h / 2, z, r / B.s, h / 2, r / B.s, o.mat.color, o.comp);
+}
 // every battle map is built this much wider than its base scale (heights stay, so jumps still work)
 export const MAP_GROW = 1.3;
 // build a map with its horizontal scale applied to everything the sim reads
@@ -220,6 +258,12 @@ export const MAPS = {
       for (const [x, z, w, h] of [[17, 5, 1.6, 1.3], [-6, 19, 1.4, 1.6], [-18, -9, 1.8, 1.2], [8, -19, 1.5, 1.5], [21, -8, 1.3, 2.4], [-14, 14, 1.3, 2.8]])
         B.box(w, h, w * 0.9, x, h / 2, z, { ...rock2, ry: z, brk: 30 });
       pad(B, -6, 0, 4); pad(B, 6, 0, -2.5);
+      // ruined basalt walls out on the shelf, between the pillars (they go down with the slabs under them)
+      for (const a of [0.2, 0.2 + PI * 2 / 3, 0.2 + PI * 4 / 3]) {
+        const r = 22.5, d = 0.17;
+        wall(B, Math.sin(a - d) * r, Math.cos(a - d) * r, Math.sin(a + d) * r, Math.cos(a + d) * r, 0, (i) => [1.6, 2.3, 1.2][i % 3],
+          { mat: { ...rock2, color: '#3b302b' }, hp: 40, t: 0.8, seg: 2.6, deco: (x, z, top, ry, len) => [B.box(len * 0.9, 0.14, 0.95 / B.s, x, top + 0.02, z, { color: '#ff7a2a', emissive: '#ff5a00', ei: 0.9, noPhys: true, ry })] });
+      }
       const S = B.s;
       // scenery
       let lava = null, glow = null;
@@ -296,6 +340,10 @@ export const MAPS = {
         slab(B, 3.9, 0.35, 2.4, s * 7.5, -1.725, -19.6, { comp: c, color: '#d5dbe1', metal: 0.4 });
       }
       for (const y of [-0.3, 0.9]) for (const s of [-1, 1]) B.box(1.2, 1.2, 1.2, s * 21, y, 2.4, { comp: c, color: '#c8873f', tex: 'planks', texScale: 0, brk: 16 });
+      // piles of luggage on the wing roots: cover from the wind, until somebody bowls into them
+      const bag = (x, y0, z, col) => piece(B, 14, [B.box(1.0 / S, 0.6, 0.75 / S, x, y0 + 0.3, z, { comp: c, color: col, rough: 0.6 }),
+        B.box(0.4 / S, 0.12, 0.12 / S, x, y0 + 0.66, z, { comp: c, color: '#2d3436', noPhys: true })], x, y0 + 0.3, z, 0.5 / S, 0.3, 0.375 / S, col, c);
+      for (const s of [-1, 1]) { bag(s * 14.6, -0.9, 0.0, '#c0392b'); bag(s * 14.6, -0.3, 0.0, '#2980b9'); bag(s * 14.6, -0.9, 0.8, '#27ae60'); bag(s * 14.6, -0.9, 4.2, '#8e44ad'); }
       const engines = [];
       for (const s of [-1, 1]) {
         B.cyl(0.9, 0.9, 3.4, 7 * s, -2.1, 3.6, { comp: c, rx: PI / 2, color: '#b2bec3', metal: 0.5, rough: 0.3 });
@@ -416,6 +464,18 @@ export const MAPS = {
           B.brkAdd(26, parts, { x: x * B.s, y: top + 1.1, z: z * B.s, r: 1.1, vol: 1.5, he: [0.6, 1.0, 0.6], color: '#ffffff' });
         }
       }
+      // snow forts on the outer tiles (each panel sits on one tile and sinks with it) and two igloos
+      const snow = { color: '#f4fbff', tex: 'noise', texScale: 0, rough: 0.9 };
+      const balls = (x, z, top, ry, len) => [-0.3, 0, 0.3].map(u => B.sphere(0.32, x + Math.cos(ry) * u * len, top + 0.12, z - Math.sin(ry) * u * len, { ...snow, noPhys: true }));
+      for (const s of [-1, 1]) {
+        wall(B, -5.25, s * 14, 5.25, s * 14, 0, 1.3, { mat: snow, hp: 24, t: 0.7, seg: 3.5, deco: balls });
+        wall(B, s * 14, -5.25, s * 14, 5.25, 0, 1.3, { mat: snow, hp: 24, t: 0.7, seg: 3.5, deco: balls });
+      }
+      for (const [x, z] of [[-10.5, 0], [10.5, 0]]) {
+        const dome = B.sphere(1.7, x, 0, z, { ...snow, color: '#eaf6ff' });
+        const door = B.cyl(0.7, 0.7, 1.4 / B.s, x - Math.sign(x) * 1.55 / B.s, 0.05, z, { color: '#5a7f9a', rz: PI / 2, noPhys: true });
+        piece(B, 40, [dome, door], x, 0.85, z, 1.7 / B.s, 0.85, 1.7 / B.s, '#eaf6ff');
+      }
       const wfn = water(B, -1.2, '#1d7fae', 0.15);
       if (B.vis) {
         B.box(600, 1, 600, 0, -9, 0, { color: '#0b3550', noPhys: true, cast: false, recv: false });
@@ -443,7 +503,11 @@ export const MAPS = {
           for (const tl of tiles) {
             if (tl.st > 0 && tl.st < 1) {
               tl.st = Math.min(1, tl.st + dt / 2.2);
-              if (tl.st >= 1) { sim.world.removeBody(tl.body); sim.fx('splash', tl.x, 0, tl.z, 2); for (const o of sim.objs) o.body.wakeUp(); for (const a of sim.actors) for (const p of a.parts) p.wakeUp(); }
+              if (tl.st >= 1) {
+                sim.world.removeBody(tl.body); sim.fx('splash', tl.x, 0, tl.z, 2); for (const o of sim.objs) o.body.wakeUp(); for (const a of sim.actors) for (const p of a.parts) p.wakeUp();
+                // snow walls and igloos on this tile go under with it
+                for (const e of sim.brk) if (e.wall && !e.dead && Math.abs(e.x - tl.x) < 1.75 * B.s && Math.abs(e.z - tl.z) < 1.75 * B.s) sim.breakPiece(e);
+              }
             } else if (tl.st >= 1 && tl.st < 2) tl.st = Math.min(2, tl.st + dt / 1.6);
             else if (tl.st >= 2 && !ffa) { tl.t += dt; if (tl.t > 10) { tl.st = 0; tl.t = 0; sim.world.addBody(tl.body); sim.fx('pop', tl.x, 0.3, tl.z); } }
           }
@@ -526,6 +590,17 @@ export const MAPS = {
         for (let i = 0; i < 10; i++) { const a = i / 10 * PI * 2; B.box(4, 10 + (i % 3) * 8, 4, Math.sin(a) * 52, -10, Math.cos(a) * 52, { color: ['#c0392b', '#2980b9', '#27ae60'][i % 3], tex: 'metal', noPhys: true, cast: false }); }
       }
       pad(B, 10.5, 0, 3); pad(B, -10.5, 0, -3);
+      // concrete barriers out on the deck plates, and a scaffold tower: knock out all four legs and the deck comes down
+      const conc = { color: '#b9b4aa', tex: 'noise', texScale: 0, rough: 0.95 };
+      const stripe = (x, z, top, ry, len) => [B.box(len, 0.22, 0.62 / B.s, x, top - 0.25, z, { color: '#ffffff', tex: 'stripes', texScale: 0, noPhys: true, ry })];
+      for (const [x0, z0, x1, z1] of [[-7, 17, 3, 17], [-3, -17, 7, -17], [17, -7, 17, 1], [-17, -2, -17, 6]]) wall(B, x0, z0, x1, z1, 0, 1.05, { mat: conc, hp: 45, t: 0.6, seg: 3.3, deco: stripe });
+      {
+        const pipe = { color: '#d35400', metal: 0.5, rough: 0.5 }, P = 1.2, SH = 2.6, X = -19, Z = -10;
+        for (const sx of [-1, 1]) for (const sz of [-1, 1]) { const x = X + sx * P, z = Z + sz * P; piece(B, 30, [B.box(0.22 / B.s, SH, 0.22 / B.s, x, SH / 2, z, pipe)], x, SH / 2, z, 0.11 / B.s, SH / 2, 0.11 / B.s, pipe.color); }
+        const deck = [B.box(2 * P + 0.5, 0.25, 2 * P + 0.5, X, SH + 0.125, Z, { color: '#8d6e63', tex: 'planks', texScale: 0 })];
+        for (const sd of [-1, 1]) deck.push(B.box(2 * P + 0.5, 0.08, 0.08 / B.s, X, SH + 0.9, Z + sd * (P + 0.21), { ...pipe, noPhys: true }), B.box(0.08 / B.s, 0.65, 0.08 / B.s, X + sd * (P + 0.21), SH + 0.57, Z + sd * (P + 0.21), { ...pipe, noPhys: true }));
+        piece(B, 40, deck, X, SH + 0.125, Z, P + 0.25, 0.125, P + 0.25, '#8d6e63');
+      }
       for (const [x, z] of [[4.5, 10], [-4.5, -10], [-10, 4], [10, -3]]) for (const y of [0.7, 2.1])
         B.box(1.4, 1.4, 1.4, x, y, z, { color: '#c8873f', tex: 'planks', texScale: 0, brk: 16 });
       const PIV = [0, 14, 0], L = 12.5, LH = L * B.s;
@@ -585,6 +660,15 @@ export const MAPS = {
       B.sphere(3, -7, -1, -5, { color: '#eef2f7', metal: 0.3, rough: 0.3 });
       B.box(3, 2, 6, 0, 1, 8, { color: '#dfe6e9', tex: 'metal', metal: 0.4 });
       for (const [x, z, r] of [[9, 6, 1.2], [-9, 6, 1.0], [4, -12, 1.1], [-12, -4, 1.3]]) B.sphere(r, x, r * 0.6, z, { color: '#8e8e96', ico: 1, flat: true, brk: 35 });
+      // blast walls out on the regolith shelf (with a glowing strip) and a radio mast
+      const hull = { color: '#dfe6e9', tex: 'metal', metal: 0.4, rough: 0.45, texScale: 0 };
+      const strip = (x, z, top, ry, len) => [B.box(len * 0.92, 0.1, 0.7 / B.s, x, top - 0.3, z, { color: '#5dade2', emissive: '#3fb6ff', ei: 1.6, noPhys: true, ry })];
+      for (const a of [PI * 0.75, PI * 1.25, PI * 1.75]) {
+        const r = 23.5, d = 0.15;
+        wall(B, Math.sin(a - d) * r, Math.cos(a - d) * r, Math.sin(a + d) * r, Math.cos(a + d) * r, 0, 1.8, { mat: hull, hp: 45, t: 0.6, seg: 2.4, deco: strip });
+      }
+      piece(B, 40, [B.cyl(0.15, 0.25, 6, 0, 3, 24.5, { color: '#b2bec3', metal: 0.6 }), B.cyl(1.1, 0.2, 0.5, 0, 6.2, 24.5, { color: '#eef2f7', metal: 0.4, rx: 0.6, noPhys: true }),
+        B.sphere(0.2, 0, 6.6, 24.5, { color: '#ff3b3b', emissive: '#ff0000', noPhys: true })], 0, 3, 24.5, 0.25, 3, 0.25, '#b2bec3');
       const pads = [];
       for (let k = 0; k < 4; k++) { const a = k * PI / 2, x = Math.sin(a) * 10, z = Math.cos(a) * 10; pads.push([x, z]); }
       let stars = null;
@@ -658,6 +742,13 @@ export const MAPS = {
         const cr = B.box(0.9, 0.6, 1.3, x, 0.3, z, { comp: c, color: '#4a2f17' });
         const cn = B.cyl(0.2, 0.26, 1.6, x + Math.sign(x) * 0.6, 0.75, z, { comp: c, color: '#222', rz: PI / 2 * Math.sign(x), noPhys: true, metal: 0.6 });
         B.brkAdd(18, [cr, cn], { x: x * S, y: 0.45, z: z * S, r: 1, vol: 0.7, he: [0.45, 0.3, 0.65], color: '#4a2f17', comp: c });
+      }
+      // barrel stacks at the ends of the side walkways (over the side they go when the planks are shot away)
+      const barrel = { color: '#8d5a2b', tex: 'planks', texScale: 0 };
+      const hoops = (x, top, z) => [0.2, 0.65].map(d => B.cyl(0.44 / S, 0.44 / S, 0.06, x, top - d, z, { comp: c, color: '#3d3d3d', metal: 0.6, noPhys: true }));
+      for (const [x, z] of [[6.7, -11], [-6.7, 11], [6.7, 11.2], [-6.7, -11.2]]) {
+        for (const d of [-1, 1]) drum(B, x, 0, z + d * 0.45 / S, 0.42, 0.85, { mat: barrel, comp: c, deco: hoops });
+        drum(B, x, 0.85, z, 0.42, 0.85, { mat: barrel, comp: c, deco: hoops });
       }
       let enemy = null;
       if (B.vis) {
@@ -742,6 +833,8 @@ export const MAPS = {
         } else if (k === 'box') {
           B.box(W, 3.4, L, 0, -1.7, z, { ...o, color: '#a93226', tex: 'planks', texScale: 2 });
           B.box(W + 0.06, 2.4, 3, 0, -1.9, z, { ...o, color: '#7b241c', noPhys: true });
+          // low rails along the roof edges: something to brace against when it brakes (low enough for the bridges)
+          for (const s of [-1, 1]) wall(B, s * (W / 2 - 0.2), z - 1.9, s * (W / 2 - 0.2), z + 1.9, 0, 0.8, { mat: { color: '#5d4037', tex: 'planks', texScale: 0 }, comp: c, hp: 25, t: 0.22, seg: 1.9 });
         } else if (k === 'gondola') {
           B.box(W, 1.8, L, 0, -2.7, z, { ...o, color: '#3c6e47', tex: 'metal', texScale: 2 });
           for (const s of [-1, 1]) {
@@ -909,6 +1002,14 @@ export const MAPS = {
       for (const [x, z, top] of [[7, 7, 0], [-7, 6, 0], [22, -2, -3], [16, -1, -3], [-20, -6, 3], [2, -23, 0]])
         B.box(1.8, 1.3, 1.4, x, top + 0.65, z, { color: '#c9ced6', tex: 'metal', metal: 0.4, texScale: 0, brk: 30 });
       for (const [x, z] of [[-7, -7], [7, -6]]) B.cyl(0.5, 0.5, 1.2, x, 0.6, z, { color: '#9aa0a8', metal: 0.5, brk: 20 });
+      // low parapets round the roof edges, with gaps: something to lean on, and one good throw smashes through
+      {
+        const par = { color: '#6f7480', tex: 'noise', texScale: 0, rough: 0.95 }, cap = (x, z, top, ry, len) => [B.box(len, 0.08, 0.45 / S, x, top + 0.04, z, { color: '#a4a9b2', noPhys: true, ry })];
+        const P = (x0, z0, x1, z1) => wall(B, x0, z0, x1, z1, 0, 0.9, { mat: par, hp: 14, t: 0.35, seg: 2.5, deco: cap });
+        P(-9.9, 9.8, -1.6, 9.8); P(1.6, 9.8, 9.9, 9.8); P(-9.9, -9.8, -1.6, -9.8); P(1.6, -9.8, 9.9, -9.8);
+        P(9.8, -9.5, 9.8, -2.2); P(9.8, 2.2, 9.8, 9.5); P(-9.8, -9.5, -9.8, -4.2); P(-9.8, 0.2, -9.8, 9.5);
+        P(-3.8, -24.8, 3.8, -24.8); P(-3.8, -24.5, -3.8, -19); P(3.8, -24.5, 3.8, -19);
+      }
       // neon billboard on roof C: smash the frame and the tubes go with it
       const sign = [B.box(7, 3, 0.4, -18, 4.5, -7.7, { color: '#1a1a2e' }),
         B.box(6.6, 0.5, 0.45, -18, 5.3, -7.5, { color: '#ff3fa4', emissive: '#ff3fa4', ei: 2.4, noPhys: true }),
@@ -1029,6 +1130,15 @@ export const MAPS = {
       B.box(2.4, 3.2, 1.2, -10.5, 1.6, 4, { color: '#f1c40f', brk: 35 });
       for (let i = 0; i < 4; i++) B.cyl(1.3, 1.2, 0.25, 5, 0.125 + i * 0.25, -18, { color: '#ffffff', rough: 0.2, brk: 12 }); // plate stack
       B.cyl(0.8, 0.8, 2.2, -16, 1.1, -2.5, { color: '#c8d6e5', opacity: 0.7, rough: 0.05, brk: 25 }); // glass jar
+      // cracker walls along the front of both wings and a row of spice jars at the back (the rolling pin flattens them!)
+      {
+        const cracker = { color: '#e3b266', tex: 'noise', texScale: 0, rough: 0.9 };
+        const holes = (x, z, top, ry, len) => [-0.3, 0, 0.3].map(u => B.cyl(0.07, 0.07, 0.5 / S, x + u * len, top - 0.55, z, { color: '#b9853f', rx: PI / 2, noPhys: true, seg: 6 }));
+        wall(B, 10.5, -4.8, 17.5, -4.8, 0, 1.3, { mat: cracker, hp: 20, t: 0.4, seg: 2.3, deco: holes });
+        wall(B, -17.5, -4.8, -11, -4.8, 0, 1.3, { mat: cracker, hp: 20, t: 0.4, seg: 2.2, deco: holes });
+        const lid = (col) => (x, top, z) => [B.cyl(0.5 / S, 0.5 / S, 0.25, x, top + 0.12, z, { color: col, rough: 0.5, noPhys: true })];
+        for (const [x, col] of [[15.6, '#c0392b'], [17.2, '#27ae60'], [-12.4, '#8e44ad']]) drum(B, x, 0, 4.6, 0.48, 1.5, { mat: { color: '#fff3d6', opacity: 0.85, rough: 0.1 }, hp: 14, deco: lid(col) });
+      }
       // toaster on the island (its slots are a launch pad)
       B.box(3, 1.6, 2.2, 0, 0.8, -17, { color: '#d0d6dc', metal: 0.8, rough: 0.2 });
       pad(B, 0, 1.6, -17);
@@ -1148,6 +1258,8 @@ export const MAPS = {
         B.box(1.2, 1.4, 0.4, 6 + i * 1.5, 0.7, -10, { color: '#00e5ff', emissive: '#00b8d4', ei: 0.6, brk: 15 });
       }
       for (const [x, z] of [[-6, 4], [6, 4], [0, 8]]) B.cyl(0.35, 0.35, 1.4, x, 0.7, z, { color: '#ffffff', emissive: '#7ff5ff', ei: 0.5, brk: 12 });
+      // rollover lanes at the top of the table: three steel dividers with glowing tips
+      for (const x of [-2.4, 0, 2.4]) wall(B, x, -15.8, x, -13.7, 0, 1.0, { mat: rail, hp: 30, t: 0.35, seg: 2.1, deco: (x2, z2, top) => [B.sphere(0.22, x2, top + 0.1, z2 + 1.0, { color: '#ffffff', emissive: '#ffd32a', ei: 1.4, noPhys: true })] });
       const lights = [];
       if (B.vis) {
         // the cabinet under the table, legs, and the backbox with its glowing score panel
@@ -1317,6 +1429,16 @@ export const MAPS = {
       // west: a fallen tree trunk to the overgrown ruin
       slab(B, 6.2, 0.9, 1.6, -16.1, 0.02, 3, { color: '#6b4a2b', tex: 'planks', texScale: 0, hp: 40 });
       slabRect(B, -23.5, 3, 9, 9, 3, 3, 0, 1, moss, st);
+      // crumbling ruin walls round both islands (gaps where they've fallen in) and a stone arch where each crossing lands
+      {
+        const ruin = { color: '#8f8873', tex: 'rock', texScale: 0, rough: 0.95 }, H = (i) => [2.2, 1.5, 0.9, 1.9, 1.2][i % 5];
+        const vine = (x, z, top, ry, len) => [B.box(len * 0.6, 0.5, 0.7 / S, x, top - 0.2, z, { color: '#4f7a34', rough: 1, noPhys: true, ry })];
+        const R = (x0, z0, x1, z1, skip) => wall(B, x0, z0, x1, z1, 0, H, { mat: ruin, hp: 45, t: 0.6, seg: 2.2, skip, deco: vine });
+        R(21.6, -4.6, 30.4, -4.6, [1]); R(21.6, 4.6, 30.4, 4.6, [2]); R(30.6, -4.2, 30.6, 4.2, [1]);
+        R(-27.6, -1.1, -19.4, -1.1, [2]); R(-27.6, -0.7, -27.6, 7.1, [1]); R(-27.2, 7.1, -19.4, 7.1, [1]);
+        const arc = { mat: ruin, hp: 60, beamMat: { ...ruin, color: '#7f7a68' } };
+        arch(B, 21.9, 0, 'z', 3.2, 3.0, arc); arch(B, -19.7, 3, 'z', 2.4, 3.0, arc);
+      }
       // the river below
       const wfn = water(B, -5, '#3f8f6f', 0.22);
       if (B.vis) {
@@ -1467,6 +1589,13 @@ export const MAPS = {
         B.cyl(1.6, 1.8, 8, s * 11.2, 1, k * 11.2, st);
         if (B.vis) { B.cyl(0.05, 2.2, 3, s * 11.2, 6.5, k * 11.2, { color: '#3b6fd8', noPhys: true }); B.box(0.08, 1.2, 0.9, s * 11.2, 8.9, k * 11.2 + 0.5 / S, { color: '#ff5e5e', noPhys: true }); }
       }
+      // merlons along the battlements (they tumble off when the wall under them breaks) and gate arches over the rainbow bridges
+      for (const s of [-1, 1]) for (const k of [-1, 1]) for (const u of [-1.9, 0, 1.9]) {
+        piece(B, 15, [B.box(0.6, 0.6, 0.8, s * 10.3, 1.3, k * 6.3 + u, st)], s * 10.3, 1.3, k * 6.3 + u, 0.3, 0.3, 0.4, st.color);
+        piece(B, 15, [B.box(0.8, 0.6, 0.6, k * 6.3 + u, 1.3, s * 10.3, st)], k * 6.3 + u, 1.3, s * 10.3, 0.4, 0.3, 0.3, st.color);
+      }
+      for (const s of [-1, 1]) arch(B, 0, s * 9.5, 'x', 5.4, 3.0, { mat: st, hp: 55, deco: (x, z, top) => [B.cyl(0.05, 0.05, 1.6, x, top + 0.8, z, { color: '#dddddd', noPhys: true }),
+        B.box(1.0 / S, 0.6, 0.06 / S, x + 0.5 / S, top + 1.3, z, { color: '#3b6fd8', noPhys: true })] });
       // four cloud islands; the north and south ones have rainbow bridges, the others need a launch pad
       const CL = [[0, -19], [0, 19], [19, 0], [-19, 0]];
       for (const [cx, cz] of CL) slabRect(B, cx, cz, 8, 8, 2, 2, 0, 1, cloud, cloud2);
@@ -1593,6 +1722,18 @@ export const MAPS = {
           const c2 = B.cyl(0.6, 0.6, 0.06, s * 5.2, 0.8, -15.03, { color: '#3a3550', metal: 0.4, noPhys: true, rx: PI / 2 });
           B.brkAdd(45, [b, c1, c2], { x: s * 5.2 * S, y: 1.3, z: -15.8 * S, r: 1.8, vol: 6, he: [0.85 * S, 1.3, 0.75 * S], color: '#15121f' });
         }
+      }
+      // neon pillars at the walkway corners and glass screens along its edges (they smash beautifully)
+      {
+        const neon = ['#ff3fa4', '#33e1ff', '#ffe14d', '#57ff7a'];
+        [[12.25, -12.25], [-12.25, -12.25]].forEach(([x, z], i) => drum(B, x, 0, z, 0.55, 3.4, {
+          mat: { color: '#1b1b2b', metal: 0.5, rough: 0.4 }, hp: 35,
+          deco: (x2, top, z2) => [0.6, 1.5, 2.4].map(y => B.cyl(0.6 / S, 0.6 / S, 0.14, x2, y, z2, { color: neon[i], emissive: neon[i], ei: 2, noPhys: true }))
+            .concat([B.sphere(0.45, x2, top + 0.3, z2, { color: neon[i], emissive: neon[i], ei: 2.2, noPhys: true })]),
+        }));
+        const glass = { color: '#bfe9ff', opacity: 0.35, rough: 0.05, metal: 0.1, emissive: '#3fa0ff', ei: 0.35 };
+        const rim = (x, z, top, ry, len) => [B.box(len, 0.1, 0.2 / S, x, top + 0.05, z, { color: '#ff3fa4', emissive: '#ff3fa4', ei: 1.8, noPhys: true, ry })];
+        for (const [x, z0, z1] of [[13.7, 3.4, 8.6], [13.7, -8.6, -3.4], [-13.7, -8.6, -3.4]]) wall(B, x, z0, x, z1, 0, 1.4, { mat: glass, hp: 12, t: 0.15, seg: 2.6, deco: rim });
       }
       // the light-up tiles: kinematic, so they can drop away and come back
       const tiles = [], mats = B.vis ? COLS.map(c => B.mat({ color: c, emissive: c, ei: 0.5, rough: 0.3, metal: 0.15 })) : null;
@@ -1770,6 +1911,14 @@ export const MAPS = {
       for (const [x, z] of [[-2.5, -13.4], [2.5, -13.4], [-2.6, -10.5]]) B.cyl(0.7, 0.7, 1.2, x, 0.6, z, { ...hay, brk: 15 });
       // hay bales round the yard
       for (const [x, z] of [[5, 7.5], [7, 9], [-3.5, 9.5], [9, -3], [-8, 10.5], [4.5, -7.5]]) B.cyl(0.7, 0.7, 1.2, x, 0.6, z, { ...hay, brk: 15 });
+      // split-rail fences round the pasture and along the field (kindling for the tornado)
+      {
+        const wood = { color: '#8a6a45', tex: 'planks', texScale: 0, rough: 0.9 };
+        const rails = (x, z, top, ry, len) => [0.35, 0.78].map(y => B.box(len, 0.12, 0.12 / S, x, y, z, { ...wood, noPhys: true, ry }))
+          .concat([-1, 1].map(e => B.box(0.18 / S, top + 0.1, 0.18 / S, x + Math.cos(ry) * e * len / 2, (top + 0.1) / 2, z - Math.sin(ry) * e * len / 2, { ...wood, noPhys: true })));
+        const F = (x0, z0, x1, z1) => wall(B, x0, z0, x1, z1, 0, 1.0, { mat: { ...wood, noVis: true }, hp: 16, t: 0.2, seg: 2.4, deco: rails });
+        F(14.5, -13.3, 14.5, -3.5); F(7, -13.5, 14.2, -13.5); F(-15, 10, -9.6, 10);
+      }
       // the silo and the windmill tower (solid)
       B.cyl(1.8, 1.8, 9, -12, 4.5, -12, { color: '#c9ccd1', metal: 0.5, rough: 0.4 });
       B.cyl(1.2, 1.7, 8, 12.5, 4, 11, { color: '#d9d2c3', tex: 'rock', texScale: 0 });
@@ -1983,6 +2132,14 @@ export const MAPS = {
         B.brkAdd(35, [tr, ...br], { x: x * S, y: 2.1, z: z * S, r: 2.2, vol: 1.2, he: [0.5 * S, 2.1, 0.5 * S], color: '#3b2f2a' });
       }
       // west: a plank bridge to the ruined chapel and its bell tower
+      // a low stone wall with iron spikes round the graveyard, and the cemetery gate on the south side
+      {
+        const wm = { ...stone2, color: '#6e6b78' };
+        const spikes = (x, z, top, ry, len) => [-0.35, 0, 0.35].map(u => B.cyl(0.0, 0.05, 0.7, x + Math.cos(ry) * u * len, top + 0.35, z - Math.sin(ry) * u * len, { color: '#2b2b33', metal: 0.7, noPhys: true, seg: 5 }));
+        const W2 = (x0, z0, x1, z1) => wall(B, x0, z0, x1, z1, 0, 1.0, { mat: wm, hp: 35, t: 0.5, seg: 2.4, deco: spikes });
+        W2(-11, 14.4, -2.2, 14.4); W2(2.2, 14.4, 11, 14.4); W2(14.4, -9, 14.4, -3); W2(14.4, 3, 14.4, 9); W2(-14.4, -10, -14.4, -4); W2(-14.4, 4.5, -14.4, 10);
+        arch(B, 0, 14.4, 'x', 3.2, 3.2, { mat: wm, hp: 55, beamMat: { color: '#2b2b33', metal: 0.7, rough: 0.4 }, deco: (x, z, top) => [B.sphere(0.3, x, top + 0.3, z, { color: '#2b2b33', metal: 0.7, noPhys: true })] });
+      }
       for (let i = 0; i < 5; i++) slab(B, 1.25, 0.3, 4.2, -15.65 - i * 1.3, 0, 0, i % 2 ? { ...plank, color: '#5d4836' } : plank);
       slabRect(B, -26, 0, 9, 9, 3, 3, 0, 1, stone, stone2, (x, z) => Math.abs(x + 26) < 1.7 && Math.abs(z) < 1.7);
       B.box(0.5, 3, 7, -30, 1.5, 0, { ...stone2, brk: 55 });

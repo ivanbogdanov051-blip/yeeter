@@ -99,10 +99,21 @@ export const OBJ = {
   toast: { id: 15, shape: 'box', size: [0.85, 0.85, 0.2], mass: 3, color: '#d9a25e', knockV: 3, k: 1.5 },
   duck: { id: 13, shape: 'box', size: [0.5, 0.55, 0.6], mass: 3, color: '#ffd700', knockV: 3, k: 1.6, squeak: 1 },
   flag: { id: 16, shape: 'box', size: [0.3, 1.5, 0.3], mass: 10, color: '#ffd32a', knockV: 99, k: 0 },
+  // bursts into chunks when it lands hard (thrown, or dropped from high up)
+  watermelon: { id: 17, shape: 'sphere', r: 0.42, mass: 8, color: '#3f8f3a', knockV: 3, k: 1.5, burst: 1 },
+  // thrown: a rocket for a second, then it goes off in a burst of colour
+  firework: { id: 18, shape: 'cyl', r: 0.13, h: 0.8, mass: 2, color: '#e84393', explode: 1, knockV: 99, k: 0 },
+  // thrown: glides out and comes back to whoever threw it (it never hits them)
+  boomerang: { id: 19, shape: 'box', size: [0.75, 0.1, 0.28], mass: 1.5, color: '#e17055', knockV: 3, k: 1.7 },
+  // a big bouncy tyre (rolls and bounces like a ball)
+  tire: { id: 20, shape: 'sphere', r: 0.45, mass: 9, color: '#2d3436', bouncy: 1, knockV: 3, k: 1.9 },
+  // splats on whoever it hits: they're slowed for a moment
+  pie: { id: 21, shape: 'cyl', r: 0.3, h: 0.14, mass: 1.5, color: '#f5e6c8', knockV: 2, k: 0.6 },
+  melon: { id: 22, shape: 'box', size: [0.4, 0.2, 0.3], mass: 1.2, color: '#e84a5f', knockV: 4, k: 0.7 }, // a chunk of burst watermelon
 };
 export const OBJ_BY_ID = {};
 for (const k in OBJ) { OBJ[k].key = k; OBJ_BY_ID[OBJ[k].id] = OBJ[k]; }
-export const THROWABLE = ['crate', 'tnt', 'beach', 'bowling', 'banana', 'fish', 'anvil', 'duck'];
+export const THROWABLE = ['crate', 'tnt', 'beach', 'bowling', 'banana', 'fish', 'anvil', 'duck', 'watermelon', 'firework', 'boomerang', 'tire', 'pie'];
 
 // cosmetic accessories, picked in the menu or the Style tab. anim = it moves
 export const ACC = {

@@ -112,6 +112,12 @@ function makeObjMesh(type) {
       g.userData.cloth = cloth; g.userData.beam = beam; break;
     }
     case 'duck': { mk(new THREE.BoxGeometry(0.5, 0.38, 0.6), M('#ffd700', { r: 0.3 }), 0, -0.08, 0, g); mk(new THREE.BoxGeometry(0.3, 0.3, 0.3), M('#ffd700', { r: 0.3 }), 0, 0.22, 0.17, g); mk(new THREE.BoxGeometry(0.16, 0.06, 0.14), M('#ff8c1a'), 0, 0.18, 0.38, g); for (const s of [-1, 1]) mk(new THREE.BoxGeometry(0.04, 0.06, 0.02), M('#111'), 0.08 * s, 0.27, 0.33, g); break; }
+    case 'watermelon': { const w = mk(new THREE.SphereGeometry(0.42, 18, 12), M('#3f8f3a', { r: 0.4 }), 0, 0, 0, g); w.scale.set(1, 0.92, 1.12); for (let i = 0; i < 6; i++) { const s = mk(new THREE.TorusGeometry(0.42, 0.05, 4, 24, Math.PI), M('#2b6b2a', { r: 0.4 }), 0, 0, 0, g); s.rotation.set(0, i * Math.PI / 6, Math.PI / 2); s.scale.set(0.92, 1.12, 1); } break; }
+    case 'melon': { mk(new THREE.BoxGeometry(0.4, 0.2, 0.3), M('#e84a5f', { r: 0.6 }), 0, 0, 0, g); mk(new THREE.BoxGeometry(0.41, 0.07, 0.31), M('#3f8f3a'), 0, -0.1, 0, g); for (const x of [-0.1, 0.08]) mk(new THREE.BoxGeometry(0.04, 0.02, 0.04), M('#222'), x, 0.105, 0.03, g); break; }
+    case 'firework': { mk(new THREE.CylinderGeometry(0.13, 0.13, 0.62, 12), M('#e84393', { r: 0.5 }), 0, -0.05, 0, g); mk(new THREE.CylinderGeometry(0.135, 0.135, 0.12, 12), M('#ffd32a', { r: 0.4 }), 0, 0.05, 0, g); mk(new THREE.ConeGeometry(0.15, 0.22, 12), M('#3fe0ff', { r: 0.4 }), 0, 0.37, 0, g); mk(new THREE.CylinderGeometry(0.02, 0.02, 0.5, 5), M('#8d6e63'), 0.1, -0.5, 0, g); g.userData.fuse = true; g.userData.rocket = true; break; }
+    case 'boomerang': { const m = M('#e17055', { r: 0.5 }); for (const s of [-1, 1]) { const arm = mk(new THREE.BoxGeometry(0.44, 0.08, 0.16), m, s * 0.17, 0, -0.05, g); arm.rotation.y = s * 0.45; } mk(new THREE.BoxGeometry(0.2, 0.085, 0.06), M('#fdcb6e'), 0, 0, 0.03, g); break; }
+    case 'tire': { const t = mk(new THREE.TorusGeometry(0.3, 0.15, 10, 22), M('#2d3436', { r: 0.85 }), 0, 0, 0, g); t.rotation.y = Math.PI / 2; const h = mk(new THREE.CylinderGeometry(0.17, 0.17, 0.16, 14), M('#b2bec3', { m: 0.7, r: 0.3 }), 0, 0, 0, g); h.rotation.z = Math.PI / 2; break; }
+    case 'pie': { mk(new THREE.CylinderGeometry(0.3, 0.24, 0.1, 18), M('#d9a25e', { r: 0.8 }), 0, -0.02, 0, g); mk(new THREE.SphereGeometry(0.27, 16, 8, 0, Math.PI * 2, 0, Math.PI / 2), M('#fffaf0', { r: 0.7 }), 0, 0.03, 0, g).scale.y = 0.45; mk(new THREE.SphereGeometry(0.06, 8, 6), M('#e74c3c', { r: 0.3 }), 0, 0.16, 0, g); break; }
     default: mk(new THREE.BoxGeometry(0.5, 0.5, 0.5), M(d?.color || '#888'), 0, 0, 0, g);
   }
   return g;
@@ -508,6 +514,7 @@ export class Client {
         u.beam.visible = !held; u.beam.quaternion.copy(g.quaternion).invert(); u.beam.position.set(0, 13.5, 0).applyQuaternion(u.beam.quaternion); // the beam stays upright
       }
       if (u.trail) { this.fx.fire(g.position.x, g.position.y, g.position.z, u.type === 'meteor' ? 1.6 : 1); this.fx.trail(g.position.x, g.position.y, g.position.z, '#444', 1.2, 0.8); }
+      if (u.rocket && ob.armed) { tv.set(0, -0.45, 0).applyQuaternion(g.quaternion).add(g.position); this.fx.fire(tv.x, tv.y, tv.z, 0.45); if (Math.random() < 0.7) this.fx.sparks(tv.x, tv.y, tv.z, 2, ['#ff3fa4', '#3fe0ff', '#ffd32a'][Math.floor(Math.random() * 3)], 2, 0.4, 0.12, -6); }
       if (u.fuse && (ob.armed || u.type === 'bomb')) {
         tv.set(0, 0.6, 0).applyQuaternion(g.quaternion).add(g.position);
         if (Math.random() < 0.6) this.fx.sparks(tv.x, tv.y, tv.z, 1, '#ffd060', 2, 0.3, 0.1, -4);
@@ -916,7 +923,12 @@ export class Client {
         const md = MODES[this.mode], t = this.hud?.tm?.[this.myId];
         ui.big('GET READY', (md ? md.icon + ' ' + md.name : '') + (md?.team && t != null ? ` · you're on ${t ? '🔵 Blue' : '🔴 Red'}` : ''), 'ready');
       } else if (e[1] > 0) { ui.big(String(e[1]), '', 'count'); sfx.play('count'); } else { ui.big('GO!', '', 'go'); sfx.play('go'); } break;
-      case 'ann': ui.announce(e[1], e[2]); if (/MAYDAY|LAVA|STORM|TORNADO|MIDNIGHT/.test(e[1])) sfx.play('alarm'); else if (/MUSIC|LASER/.test(e[1])) sfx.play('whistle'); else if (/TURBULENCE/.test(e[1])) this.shake = Math.max(this.shake, 0.5); break;
+      case 'vortex': fx.vortex(e[1], e[2], e[3], e[4]); break;
+      case 'splat': if (e[4]) { fx.puff(e[1], e[2], e[3], 12, '#fffaf0', 0.4, 2.5, 0.8, 0.3, 0.9, 0.5, 0.8); fx.chunks(e[1], e[2], e[3], 6, ['#d9a25e', '#fffaf0'], 3, 0.12, 0.8); sfx.play('slap', P(1), 0.7); }
+        else { fx.chunks(e[1], e[2], e[3], 18, ['#e84a5f', '#3f8f3a', '#ff7a8a'], 5, 0.16, 1.2); fx.puff(e[1], e[2], e[3], 10, '#ff6b81', 0.5, 2.5, 0.6, 0.3, 1, 0.4, 0.7); sfx.play('splash', P(1), 0.7); this.text('SPLAT!', e[1], e[2] + 0.8, e[3], 'hot'); }
+        break;
+      case 'pie': fx.puff(e[1], e[2], e[3], 16, '#fffaf0', 0.35, 2, 0.9, 0.3, 1, 0.3, 0.9); sfx.play('slap', P(1)); this.text('PIE!', e[1], e[2] + 0.7, e[3], 'hot'); if (e[4] === this.myId) ui.pop('🥧 Pied! You\'re slowed for a moment', 'bad'); break;
+      case 'ann': ui.announce(e[1], e[2]); if (/MAYDAY|LAVA|STORM|TORNADO|MIDNIGHT|METEOR|BLACK HOLE/.test(e[1])) sfx.play('alarm'); else if (/POGO/.test(e[1])) sfx.play('boing'); else if (/MUSIC|LASER/.test(e[1])) sfx.play('whistle'); else if (/TURBULENCE/.test(e[1])) this.shake = Math.max(this.shake, 0.5); break;
       case 'shake': this.shake = Math.max(this.shake, e[1]); break;
       case 'buy': if (e[1] === this.myId) sfx.play('buy'); break;
       case 'struggle': fx.sparks(e[1], e[2], e[3], 2, '#9be7ff', 2, 0.3, 0.12); sfx.play('struggle', P(1), 0.5); break;

@@ -218,6 +218,9 @@ export function botThink(sim, a, dt) {
   const dg = sim.map.danger && R() < L.edge ? sim.map.danger(p.x, p.y, p.z, sim) : null;
   if (dg && dg.jump) { if (a.grounded && R() < 0.5) press(ai, B.JUMP, 0.12); }
   else if (dg) { goal = dg; chase = false; }
+  // a chaos event coming for me (the black hole): get clear of it
+  const eg = !dg && R() < L.edge ? sim.evDanger?.(p.x, p.y, p.z) : null;
+  if (eg) { goal = eg; chase = false; }
 
   if (a.holding) {
     // ---- holding: line up a throw, with imperfect aim and charge
