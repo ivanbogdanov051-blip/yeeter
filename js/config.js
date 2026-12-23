@@ -27,6 +27,15 @@ export const COLORS = ['#ff4757', '#ff9f1a', '#ffd32a', '#7bed9f', '#2ed573', '#
 export const BOT_NAMES = ['Wobbles', 'Sir Flops', 'Noodle', 'Bonkers', 'Jelly Jim', 'Yeetus', 'Captain Tumble',
   'Spaghetti', 'Lil Brick', 'Floppy Joe', 'Mr. Bumps', 'Ragnar', 'Dizzy', 'Plank', 'Big Chungo', 'Turbo Tom'];
 
+// IU Arena: other players see your name, so there it is picked from these words (the dice button), never typed.
+// The host checks it too, so a modified client can't show anything else.
+export const SAFE_ADJ = ['Bouncy', 'Wobbly', 'Speedy', 'Sneaky', 'Mighty', 'Fuzzy', 'Jolly', 'Zippy', 'Lucky', 'Sunny', 'Turbo', 'Cosmic',
+  'Rapid', 'Brave', 'Clever', 'Happy', 'Giddy', 'Snappy', 'Swift', 'Tiny', 'Rocket', 'Silly', 'Bubbly', 'Dizzy'];
+export const SAFE_NOUN = ['Panda', 'Otter', 'Fox', 'Llama', 'Gecko', 'Koala', 'Puffin', 'Yeti', 'Comet', 'Noodle', 'Waffle', 'Pickle',
+  'Muffin', 'Penguin', 'Badger', 'Rabbit', 'Turtle', 'Bean', 'Robot', 'Dragon', 'Moose', 'Ferret', 'Walrus', 'Bison'];
+export const randomSafeName = () => SAFE_ADJ[Math.floor(Math.random() * SAFE_ADJ.length)] + ' ' + SAFE_NOUN[Math.floor(Math.random() * SAFE_NOUN.length)];
+export const isSafeName = (n) => { const w = String(n || '').split(' '); return w.length === 2 && SAFE_ADJ.includes(w[0]) && SAFE_NOUN.includes(w[1]); };
+
 export const UPGRADES = {
   str: { name: 'Strength', icon: '💪', desc: 'Throws, pushes & kicks hit harder' },
   spd: { name: 'Speed', icon: '👟', desc: 'Run faster' },

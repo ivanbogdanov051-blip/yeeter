@@ -1,8 +1,9 @@
 // Authoritative server that runs on the host's browser: lobby, votes, shop, money and round flow.
 import { Sim } from './sim.js';
+import { ARENA } from './env.js';
 import { VOTE_MAPS } from './maps.js';
 import { TICK, SNAP_EVERY, MAX_PLAYERS, START_MONEY, PLACE_MONEY, KO_MONEY, UPGRADES, MOVES, MODES, UP_MAX,
-  COLORS, BOT_NAMES, upCost, power, cleanAcc, randomAcc } from './config.js';
+  COLORS, BOT_NAMES, upCost, power, cleanAcc, randomAcc, isSafeName, randomSafeName } from './config.js';
 import { forgeAttack, cleanForgeText, cleanKey, cleanLabel, defaultLabel, FORGE_SLOTS, SELL_BACK, DEFAULT_KEYS, BOT_FORGE } from './forge.js';
 
 export class Server {
@@ -37,7 +38,9 @@ export class Server {
       this.removePlayer(bot.id);
     }
     const id = this.nextId++;
-    const info = this.makeInfo(id, String(hello.name || 'Player').slice(0, 16), hello.color || COLORS[id % COLORS.length], false);
+    let name = String(hello.name || 'Player').slice(0, 16);
+    if (ARENA && !isSafeName(name)) name = randomSafeName(); // IU Arena: only the ready-made names (other players see them)
+    const info = this.makeInfo(id, name, hello.color || COLORS[id % COLORS.length], false);
     info.acc = cleanAcc(hello.acc);
     if (this.pub && hello.carry) this.applyCarry(info, hello.carry);
     this.players.set(id, info);

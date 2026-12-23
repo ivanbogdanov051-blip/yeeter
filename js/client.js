@@ -192,6 +192,7 @@ export class Client {
     this.inst = buildMap(mapId, this.B, { mode, rng: mulberry(1) });
     this.floorShadows();
     this.engine.applyTheme(this.def.theme);
+    this.engine.warmUp();
     this.hud = null; this.spectate = null;
     const xf = (p) => this.inst.xform ? this.inst.xform(p) : p;
     if (mode === 'koth') {

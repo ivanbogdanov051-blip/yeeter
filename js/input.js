@@ -17,16 +17,29 @@ export class Input {
     addEventListener('keydown', (e) => this.key(e, true));
     addEventListener('keyup', (e) => this.key(e, false));
     addEventListener('blur', () => { this.keys.clear(); this.mouse = 0; });
+    // mouse look: the pointer is locked on a click in the game. Esc lets it go (the browser does that) and the next click
+    // locks it again. If the browser refuses the lock, dragging with a button held turns the camera instead.
+    this.locked = false; this.lockFail = false; this.onLock = null;
+    document.addEventListener('pointerlockchange', () => {
+      const was = this.locked;
+      this.locked = document.pointerLockElement === canvas;
+      if (this.locked) this.lockFail = false;
+      else if (was) { this.mouse = 0; this.grabToggle = false; } // the mouseup can go missing when the lock ends
+      if (was !== this.locked) this.onLock?.(this.locked);
+    });
+    document.addEventListener('pointerlockerror', () => { this.lockFail = true; this.onLock?.(false, true); });
     canvas.addEventListener('mousedown', (e) => {
       if (!this.enabled) return;
-      if (document.pointerLockElement !== canvas && !isTouch) { canvas.requestPointerLock?.()?.catch?.(() => { }); }
+      if (document.pointerLockElement !== canvas && !isTouch) {
+        try { const p = canvas.requestPointerLock?.(); p?.catch?.(() => { this.lockFail = true; this.onLock?.(false, true); }); } catch (err) { this.lockFail = true; }
+      }
       if (e.button === 0) { this.mouse |= 1; if (this.s.toggleGrab) this.grabToggle = !this.grabToggle; this.onSpectate?.(); }
       if (e.button === 2) this.mouse |= 2;
     });
     addEventListener('mouseup', (e) => { if (e.button === 0) this.mouse &= ~1; if (e.button === 2) this.mouse &= ~2; });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     addEventListener('mousemove', (e) => {
-      if (document.pointerLockElement !== canvas) return;
+      if (document.pointerLockElement !== canvas && !(this.lockFail && this.enabled && e.buttons && e.target === canvas)) return;
       const k = 0.0022 * this.s.sens;
       this.yaw -= e.movementX * k;
       this.pitch -= e.movementY * k * (this.s.invert ? -1 : 1);

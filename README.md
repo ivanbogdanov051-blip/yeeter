@@ -23,6 +23,30 @@ Matches are peer-to-peer (PeerJS), so the people you play with need to reach the
 - Click **Or host a new room for friends**, then send the room code or the copied invite link. Friends type the code and click **Join**.
 - The host picks the game mode (or Random). Under **⚙ Room** they can add or remove bots (Easy, Normal or Hard) and turn chaos events on or off.
 
+## IU Arena version (`arena/`)
+The same game, packed for IU Arena. The site above keeps running from `index.html` as before.
+- **Same code:** `arena/game.js` is built from the same `js/` files: graphics, rules, rewards, modes and the Attack Forge are identical.
+- **Packaging:** one plain script with no imports, the fonts as local WOFF2 files (`fonts/`, SIL Open Font License), and no CDN, Google Fonts, PeerJS or workers.
+- **Playing together:** **Play Online** and **Private room** use IU's rooms instead of PeerJS.
+  - The host is still a player's browser and checks everything, exactly as on the site.
+  - Private rooms use IU's 12-character room codes.
+  - If the host leaves, IU picks a new one and everyone follows, keeping what they had.
+- **Saving:** your look, name and settings go to `IUArena.storage` (key `progress.v1`). Money and upgrades last for the session, as on the site.
+- **Names:** other players see your name and your attacks' names. So in Arena the name comes from ready-made words (🎲 for a new one), and attack names are built from the words the Forge understood.
+
+### Building and checking it
+Do this after **any** change to `js/`, `index.html`, `style.css` or `fonts/`, before committing:
+
+```
+npm install          # once: the bundler, three, cannon-es and the test browser
+npm run release      # builds arena/ and runs every check (about 20 minutes on a computer without a graphics card)
+```
+
+- `npm run build:arena` only builds.
+- `node tests/arena/run.mjs static launch` runs the quick checks.
+- Commit `arena/` together with the sources. A push of `js/` changes without a rebuild leaves IU Arena on the old build. The `static` check catches that.
+- The checks run with no network. They compare the Arena build with the original version (the CDN files are served from `node_modules`) and use a **local imitation** of IU's rooms and storage (`tests/arena/iu-mock.mjs`). Screenshots go to `tests/arena/out/`.
+
 ## Maps
 | Map | Hazards |
 |---|---|

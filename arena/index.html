@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#ff5e3a">
+<title>YEETER — Ragdoll Brawl</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="vig"></div>
+<div id="texts"></div>
+
+<!-- MAIN MENU -->
+<div id="menu" class="screen">
+  <div class="menu-card">
+    <h1 class="logo"><span>Y</span><span>E</span><span>E</span><span>T</span><span>E</span><span>R</span></h1>
+    <p class="tag">Grab people. Throw them off the map.</p>
+    <div class="namerow">
+      <input id="name" maxlength="16" placeholder="Your name" autocomplete="off" aria-label="Your name">
+      <button id="bLook" class="btn look" title="Your color and accessories (all free)"><i id="lookDot"></i>🎨 Look</button>
+    </div>
+    <button id="bOnline" class="btn big online"><span>🌐 Play Online</span><small>Everyone in one room · vote on the mode</small></button>
+    <div class="row">
+      <button id="bSolo" class="btn alt" data-iu-start>🤖 Vs Bots</button>
+      <button id="bPriv" class="btn alt2">🔒 Private room</button>
+    </div>
+    <div id="privBox" class="priv hidden">
+      <div class="row join">
+        <input id="code" maxlength="5" placeholder="ROOM CODE" autocomplete="off">
+        <button id="bJoin" class="btn alt2">Join</button>
+      </div>
+      <button id="bHost" class="btn ghost">Or host a new room for friends</button>
+    </div>
+    <div class="row small">
+      <button id="bSettings" class="btn ghost">Settings</button>
+      <button id="bHelp" class="btn ghost">How to play</button>
+    </div>
+    <p id="menuMsg" class="msg"></p>
+  </div>
+  <div id="preview"></div>
+</div>
+
+<!-- LOOK (skins) -->
+<div id="skins" class="modal hidden">
+  <div class="modal-card skins-card">
+    <h2>Your look</h2>
+    <p class="hint">Everything here is free: tap to wear it. ✦ = animated.</p>
+    <span class="lbl">Color</span>
+    <div id="swatches"></div>
+    <div id="menuStyle" class="style"></div>
+    <button class="btn" data-close>Done</button>
+  </div>
+</div>
+
+<!-- SETTINGS -->
+<div id="settings" class="modal hidden">
+  <div class="modal-card">
+    <h2>Settings</h2>
+    <label>Graphics <select id="sQuality"><option value="low">Low (fastest)</option><option value="medium">Medium</option><option value="high">High</option></select></label>
+    <label>Mouse / touch sensitivity <input id="sSens" type="range" min="0.3" max="2.5" step="0.1"></label>
+    <label>Field of view <input id="sFov" type="range" min="60" max="95" step="1"></label>
+    <label>Volume <input id="sVol" type="range" min="0" max="1" step="0.05"></label>
+    <label>Screen shake <input id="sShake" type="range" min="0" max="1.5" step="0.1"></label>
+    <label class="chk"><input id="sInvert" type="checkbox"> Invert look Y</label>
+    <label class="chk"><input id="sToggle" type="checkbox"> Tap to grab (toggle instead of hold)</label>
+    <label class="chk"><input id="sFps" type="checkbox"> Show FPS</label>
+    <p class="hint">Graphics changes apply on the next map load.</p>
+    <button class="btn" data-close>Done</button>
+  </div>
+</div>
+
+<!-- HELP -->
+<div id="help" class="modal hidden">
+  <div class="modal-card wide">
+    <h2>How to play</h2>
+    <div class="help-grid">
+      <div><h3>Keyboard & mouse</h3>
+        <p><kbd>WASD</kbd> move · <kbd>Space</kbd> jump</p>
+        <p><kbd>LMB</kbd> hold to grab</p>
+        <p><kbd>RMB</kbd> hold &amp; release to throw / push</p>
+        <p><kbd>C</kbd> slide tackle while running</p>
+        <p>Your forged attacks: the keys you pick in the shop (<kbd>Q</kbd> <kbd>F</kbd> <kbd>G</kbd> to start with)</p>
+        <p><kbd>C</kbd> in the air: ground pound (if you bought it)</p>
+        <p><kbd>V</kbd> first / third person · <kbd>Tab</kbd> menu</p></div>
+      <div><h3>Climbing</h3>
+        <p>Jump at a ledge and hold <kbd>LMB</kbd> to hang on</p>
+        <p><kbd>Space</kbd> while hanging to climb up</p>
+        <p><kbd>Space</kbd> next to a wall in mid-air to wall-jump</p>
+        <p>Thrown? Hold <kbd>LMB</kbd> as you fly past an edge to catch it</p></div>
+      <div><h3>Winning</h3>
+        <p>Nobody gets hurt. Throw people off the map instead.</p>
+        <p><b>Play Online</b> puts everyone in one shared room, and you all vote on the map and mode. <b>Private room</b> is just you and your friends.</p>
+        <p>Team modes (Team Brawl, Team Knockout, Flag Rush) are Red vs Blue: you can't hit your own team.</p>
+        <p>Grabbed? Mash <kbd>Space</kbd> fast and don't stop.</p>
+        <p>Earn cash by placing well. Beating stronger players pays much more.</p>
+        <p>Spend it on upgrades between rounds.</p>
+        <p>Walls, crates, railings and rocks break. Smash cover with throws and explosions.</p></div>
+    </div>
+    <button class="btn" data-close>Let's go</button>
+  </div>
+</div>
+
+<!-- LOBBY / SHOP / VOTE PANEL -->
+<div id="panel" class="hidden">
+  <div class="panel-head">
+    <div class="room"><span id="roomLbl">Room</span> <b id="roomCode">—</b> <button id="bCopy" class="btn tiny ghost">Copy link</button></div>
+    <div id="autoT" class="auto"></div>
+    <div class="host-ctl">
+      <span id="botCtl"><button id="bBotMinus" class="btn tiny ghost">− bot</button><button id="bBotPlus" class="btn tiny ghost">+ bot</button>
+        <select id="botLvl" title="Bot difficulty"><option value="easy">Bots: Easy</option><option value="normal">Bots: Normal</option><option value="hard">Bots: Hard</option></select>
+        <select id="chaosSel" title="Random chaos events during rounds"><option value="1">Chaos events: On</option><option value="0">Chaos events: Off</option></select></span>
+      <button id="bStart" class="btn">▶ Start round</button>
+    </div>
+    <button id="bRoom" class="btn tiny ghost" title="Bots and chaos events">⚙ Room</button>
+    <button id="bClose" class="btn tiny ghost close" title="Close and keep playing">✕</button>
+  </div>
+  <div class="tabs"><button data-tab="vote" class="on">Vote</button><button data-tab="shop">Shop <b id="money2"></b></button><button data-tab="style">Style</button><button data-tab="players">Players</button></div>
+  <div class="panel-body">
+    <section id="tVote" class="tab on">
+      <h3>Map</h3><div id="maps" class="cards"></div><p id="mapDesc" class="desc"></p>
+      <h3>Mode <span id="modePick"></span></h3><div id="modes" class="cards"></div><p id="modeDesc" class="desc"></p>
+    </section>
+    <section id="tShop" class="tab">
+      <div class="wallet"><b id="money">$0</b> <span id="powerLbl"></span></div>
+      <button id="forgeBanner" class="fbanner"></button>
+      <div id="shopInfo" class="sinfo"></div>
+      <h3>Upgrades</h3><div id="ups" class="cards shop"></div>
+      <h3>Moves</h3><div id="moves" class="cards shop"></div>
+    </section>
+    <section id="tStyle" class="tab"><p class="hint">Accessories are free and just for looks: tap one to wear it. Items marked ✦ are animated.</p><div id="panelStyle" class="style"></div></section>
+    <section id="tPlayers" class="tab"><div id="plist"></div></section>
+  </div>
+</div>
+
+<!-- HUD -->
+<div id="hud" class="hidden">
+  <div id="topbar"><span id="modeLbl"></span><span id="timer"></span><span id="info"></span><span id="ev"></span></div>
+  <div id="board"></div>
+  <div id="feed"></div>
+  <div id="cross"><i></i></div>
+  <div id="charge"><i></i><b></b></div>
+  <div id="wallet"><b id="hudMoney">$0</b></div>
+  <div id="hint"></div>
+  <div id="fbar"></div>
+  <div id="ann"><b></b><small></small></div>
+  <div id="big"></div>
+  <div id="pops"></div>
+  <div id="spec"></div>
+  <div id="fps"></div>
+  <button id="bMenu" class="btn tiny ghost" title="Shop &amp; vote (Tab)">☰</button>
+</div>
+
+<!-- RESULTS -->
+<div id="results" class="hidden"><div class="res-card"><h2 id="resTitle">Results</h2><div id="resRows"></div><p class="hint" id="resNext">Shop & vote coming up…</p></div></div>
+
+<!-- TOUCH CONTROLS -->
+<div id="touch">
+  <div id="touchzone"></div>
+  <div id="stick"><i id="knob"></i></div>
+  <div class="tbtns">
+    <button data-b="JUMP" class="tb jump">⤒</button>
+    <button data-b="GRAB" class="tb grab">✊</button>
+    <button data-b="ACT" class="tb act">💥</button>
+    <button data-b="FORGE" class="tb fs" data-slot="0">⭐</button>
+    <button data-b="F1" class="tb fs" data-slot="1">⭐</button>
+    <button data-b="F2" class="tb fs" data-slot="2">⭐</button>
+    <button data-b="F3" class="tb fs" data-slot="3">⭐</button>
+    <button data-b="F4" class="tb fs" data-slot="4">⭐</button>
+    <button data-b="POUND" class="tb slide" title="Slide / ground pound">⤓</button>
+  </div>
+  <button id="tview" class="tb mini">👁</button>
+  <button id="tpanel" class="tb mini">☰</button>
+</div>
+
+<div id="toast"></div>
+<div id="loading" class="screen"><div class="logo small"><span>Y</span><span>E</span><span>E</span><span>T</span></div><p id="loadMsg">Loading physics &amp; 3D…</p></div>
+
+<script src="game.js"></script>
+</body>
+</html>

@@ -2,6 +2,7 @@
 import { MAPS, VOTE_MAPS } from './maps.js';
 import { MODES, UPGRADES, MOVES, UP_COST, UP_MAX, F, upCost, ACC, ACC_SLOTS, TEAM_COLORS, TEAM_NAMES } from './config.js';
 import { isTouch } from './input.js';
+import { ARENA } from './env.js';
 import { iconSVG } from './icons.js';
 import { forgeAttack, FORGE_MAX, FORGE_ADDONS, FORGE_PARTS, PART_CATS, FORGE_TIERS, FORGE_KEYS, FORGE_SLOTS, FORGE_IDEAS, SELL_BACK, DEFAULT_KEYS, keyName, cleanLabel, defaultLabel } from './forge.js';
 
@@ -37,6 +38,8 @@ export class UI {
     $('botLvl').onchange = (e) => app.send({ t: 'botlvl', v: e.target.value });
     $('chaosSel').onchange = (e) => app.send({ t: 'chaos', v: e.target.value === '1' });
     $('bCopy').onclick = () => {
+      // IU Arena: no links to pages, just the room code (friends type it under Private room)
+      if (ARENA) { navigator.clipboard?.writeText(this.code).then(() => this.toast('Room code copied! Friends enter it under Private room.'), () => this.toast('Room code: ' + this.code)) ?? this.toast('Room code: ' + this.code); return; }
       const url = location.origin + location.pathname + '#' + this.code;
       navigator.clipboard?.writeText(url).then(() => this.toast('Invite link copied! Send it to friends.'), () => this.toast('Room code: ' + this.code));
     };
@@ -59,6 +62,7 @@ export class UI {
     $('roomCode').textContent = code === 'LOCAL' ? 'Offline' : pub ? 'Online' : code;
     $('roomLbl').textContent = code === 'LOCAL' ? '' : pub ? '🌐' : 'Room';
     $('bCopy').style.display = code === 'LOCAL' || pub ? 'none' : '';
+    if (ARENA) $('bCopy').textContent = 'Copy code';
   }
   // ------------------------------------------------ lobby
   lobby(m, myId) {

@@ -4,6 +4,7 @@
 // strong and flashy but never broken. The same text always gives the same attack, so the shop preview matches.
 
 import { PART_SRC } from './parts.js';
+import { ARENA } from './env.js';
 
 export const FORGE_MAX = 120, FORGE_SLOTS = 5, SELL_BACK = 0.6;
 // how strong you buy it: more power for a little more wait, at a higher price
@@ -406,12 +407,13 @@ export function forgePrice(f) {
   return Math.round(Math.min(6000, Math.max(250, p)) / 50) * 50;
 }
 
-// a name: short texts keep the player's own words; long ones get a tidy name built from what was understood
+// a name: short texts keep the player's own words; long ones get a tidy name built from what was understood.
+// In IU Arena other players see the name over your head, so there it is always built from what was understood.
 const SHAPE_NOUN = { ring: 'Nova', cone: 'Blast', beam: 'Beam', strike: 'Strike', dash: 'Dash', vortex: 'Vortex', projectile: 'Orb', orbit: 'Orbit', trap: 'Mine' };
 function forgeName(raw, x) {
   const ws = raw.replace(/^(a|an|the|my|i want|make|give me|create|take|grab|use|summon)\s+/i, '').split(' ').filter(Boolean);
   let name;
-  if (ws.length <= 4) name = ws.join(' ');
+  if (ws.length <= 4 && !ARENA) name = ws.join(' ');
   else {
     // the thing itself, then as many describing words as fit: element first, then homing, then exploding
     name = x.wl || (x.weapon ? WEAPONS[x.weapon].label : x.ol || SHAPE_NOUN[x.shape]);

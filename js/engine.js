@@ -137,8 +137,35 @@ export class Engine {
     this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
     this.pointScale = this.renderer.getDrawingBufferSize(new THREE.Vector2()).y / (2 * Math.tan(THREE.MathUtils.degToRad(this.camera.fov) / 2));
   }
+  // A new map's shaders are compiled a few at a time before it is first drawn, with a pause after each batch, so the
+  // page keeps answering clicks meanwhile: a slow GPU or a software renderer can take seconds to compile them all,
+  // and compiling them inside the first frame would freeze the page for that long. The last frame stays on screen.
+  warmUp() { this.needWarm = true; }
+  async warm() {
+    const r = this.renderer, gl = r.getContext(), seen = new Set(), objs = [];
+    this.scene.traverse((o) => { if (o.material && o.visible) objs.push(o); });
+    const pause = () => new Promise(res => setTimeout(res, 16));
+    let t = performance.now();
+    for (const o of objs) {
+      const ms = Array.isArray(o.material) ? o.material : [o.material];
+      if (ms.every(m => seen.has(m))) continue;
+      for (const m of ms) seen.add(m);
+      const fresh = r.compile(o, this.camera, this.scene);
+      // and its textures go to the GPU now too, not in the first frame
+      for (const m of ms) for (const k in m) { const v = m[k]; if (v && v.isTexture && !seen.has(v)) { seen.add(v); r.initTexture(v); } }
+      // wait for this batch only (a status query waits for the GPU to finish what was asked so far)
+      for (const m of fresh) { const p = r.properties.get(m).currentProgram; if (p?.program) gl.getProgramParameter(p.program, gl.LINK_STATUS); }
+      if (performance.now() - t > 30) { await pause(); t = performance.now(); }
+    }
+  }
   render() {
     const now = performance.now(); this.skyU.time.value = now / 1000;
+    if (this.needWarm) {
+      this.needWarm = false;
+      this.warming = this.warm().catch(() => { }).then(() => { this.warming = null; this.perf.last = 0; });
+    }
+    if (this.warming) return;
+    this.drawn = (this.drawn || 0) + 1;
     this.adapt(now);
     if (this.composer) this.composer.render(); else this.renderer.render(this.scene, this.camera);
   }
@@ -146,7 +173,7 @@ export class Engine {
   // bloom glow. When there's room again the resolution creeps back up.
   adapt(now) {
     const pf = this.perf, dt = (now - pf.last) / 1000; pf.last = now;
-    if (!(dt > 0) || dt > 0.25) return; // first frame, or the tab was hidden
+    if (!(dt > 0) || dt > 3 || (dt > 0.25 && document.hidden)) return; // first frame, or the tab was hidden (a slow frame still counts)
     pf.acc += dt; pf.n++;
     if (pf.acc < 1.5) return;
     const avg = pf.acc / pf.n; pf.acc = 0; pf.n = 0;

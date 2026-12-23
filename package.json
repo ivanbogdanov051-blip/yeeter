@@ -1,0 +1,19 @@
+{
+  "name": "yeeter",
+  "private": true,
+  "description": "YEETER ragdoll brawler. The site runs straight from index.html; arena/ is the IU Arena build made from the same js/ sources.",
+  "scripts": {
+    "build:arena": "node tools/build-arena.mjs",
+    "test:arena": "node tests/arena/run.mjs",
+    "release": "node tools/build-arena.mjs && node tests/arena/run.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/nunito": "^5.3.1",
+    "@fontsource/lilita-one": "^5.3.1",
+    "cannon-es": "^0.20.0",
+    "esbuild": "^0.28.2",
+    "peerjs": "^1.5.4",
+    "playwright": "^1.66.1",
+    "three": "^0.160.0"
+  }
+}
