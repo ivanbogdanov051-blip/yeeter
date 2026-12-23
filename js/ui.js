@@ -35,14 +35,18 @@ export class UI {
     $('bStart').onclick = () => { app.sfx.play('click'); app.send({ t: 'start' }); };
     $('bBotPlus').onclick = () => app.send({ t: 'bots', d: 1 });
     $('bBotMinus').onclick = () => app.send({ t: 'bots', d: -1 });
-    $('botLvl').onchange = (e) => app.send({ t: 'botlvl', v: e.target.value });
-    $('chaosSel').onchange = (e) => app.send({ t: 'chaos', v: e.target.value === '1' });
-    $('bCopy').onclick = () => {
-      // IU Arena: no links to pages, just the room code (friends type it under Private room)
-      if (ARENA) { navigator.clipboard?.writeText(this.code).then(() => this.toast('Room code copied! Friends enter it under Private room.'), () => this.toast('Room code: ' + this.code)) ?? this.toast('Room code: ' + this.code); return; }
-      const url = location.origin + location.pathname + '#' + this.code;
-      navigator.clipboard?.writeText(url).then(() => this.toast('Invite link copied! Send it to friends.'), () => this.toast('Room code: ' + this.code));
-    };
+    $('botLvl').addEventListener('change', (e) => app.send({ t: 'botlvl', v: e.target.value }));
+    $('chaosSel').addEventListener('change', (e) => app.send({ t: 'chaos', v: e.target.value === '1' }));
+    $('bCopy').addEventListener('click', () => {
+      // the site copies an invite link to its page (the Arena build has no page addresses at all, so the bundler drops this)
+      if (typeof __ARENA__ === 'undefined') {
+        const url = location.origin + location.pathname + '#' + this.code;
+        navigator.clipboard?.writeText(url).then(() => this.toast('Invite link copied! Send it to friends.'), () => this.toast('Room code: ' + this.code));
+        return;
+      }
+      // IU Arena: just the room code (friends type or paste it under Private room)
+      navigator.clipboard?.writeText(this.code).then(() => this.toast('Room code copied! Friends enter it under Private room.'), () => this.toast('Room code: ' + this.code)) ?? this.toast('Room code: ' + this.code);
+    });
   }
   tab(name) {
     for (const b of document.querySelectorAll('.tabs button')) b.classList.toggle('on', b.dataset.tab === name);
@@ -133,16 +137,16 @@ export class UI {
       box.innerHTML = `<div class="fhead"><span class="ic">⭐</span><div><b>Attack Forge</b><p>Make up to ${FORGE_SLOTS} attacks, each on its own key. Stronger ones cost more; sell one to make room.</p></div></div>
         <div id="fslots" class="fslots"></div>
         <div id="fedit">
-        <textarea id="forgeIn" maxlength="${FORGE_MAX}" rows="2" placeholder="e.g. chargeable sword swing that makes lightning"></textarea>
+        <textarea id="forgeIn" maxlength="${FORGE_MAX}" rows="2" autocomplete="off" placeholder="e.g. chargeable sword swing that makes lightning"></textarea>
         <div class="fideas" id="fIdeas"></div>
         <div class="faddons"><div><small>Strength</small>${FORGE_TIERS.map((t, i) => `<button data-lvl="${i + 1}">${t.icon} ${t.n}</button>`).join('')}</div></div>
         <div class="fparts"><div class="ptabs">${[['quick', 'Quick', '⭐'], ...PART_CATS].map(([k, l, ic]) => `<button data-pc="${k}">${ic} ${l}</button>`).join('')}</div>
-        <input id="pFind" placeholder="Search ${FORGE_PARTS.length} parts: weapons, effects, moves…" autocomplete="off"><div id="pList" class="plist"></div></div>
+        <input id="pFind" maxlength="40" placeholder="Search ${FORGE_PARTS.length} parts: weapons, effects, moves…" autocomplete="off"><div id="pList" class="plist"></div></div>
         <div class="fbind">${isTouch ? '' : '<label>Key <select id="fKey"></select></label>'}<label>Button name <input id="fLbl" maxlength="3" autocomplete="off"></label></div>
         <div id="forgePrev" class="fprev"></div><small id="forgeUse"></small><button class="btn buyb" id="forgeBuy"></button>
         </div>`;
       const inp = $('forgeIn'); inp.value = this.forgeText || '';
-      inp.oninput = () => { this.forgeText = inp.value; again(); };
+      inp.addEventListener('input', () => { this.forgeText = inp.value; again(); });
       for (const el of box.querySelectorAll('textarea, input, select')) el.addEventListener('keydown', (e) => e.stopPropagation());
       const ideas = () => {
         // 10 of the 500 ideas at a time; the dice button deals 10 new ones
@@ -196,10 +200,10 @@ export class UI {
         again();
       };
       for (const bt of box.querySelectorAll('[data-pc]')) bt.onclick = () => { this.pcat = bt.dataset.pc; $('pFind').value = ''; this.app.sfx.play('click'); parts(); };
-      $('pFind').oninput = () => parts();
+      $('pFind').addEventListener('input', () => parts());
       setTimeout(() => parts(), 0); // after the rest of the editor is wired up
-      if ($('fKey')) $('fKey').onchange = (e) => { this.fkey = e.target.value; again(); };
-      $('fLbl').oninput = (e) => { const v = cleanLabel(e.target.value); if (v !== e.target.value) e.target.value = v; this.flabel = v; again(); };
+      $('fKey')?.addEventListener('change', (e) => { this.fkey = e.target.value; again(); });
+      $('fLbl').addEventListener('input', (e) => { const v = cleanLabel(e.target.value); if (v !== e.target.value) e.target.value = v; this.flabel = v; again(); });
       $('forgeBuy').onclick = () => this.buyForge();
     }
     // the slot a new attack goes into: the first free one
@@ -212,11 +216,11 @@ export class UI {
       this.fsig = sig;
       $('fslots').innerHTML = fsl.map((x, i) => x
         ? `<div class="fslot"><span class="flbl" style="border-color:${esc(x.color)}">${esc(x.label || '⭐')}</span><div class="fsi"><b>${x.icon} ${esc(x.name)}</b><small>${x.passive ? 'Passive: goes off when you push' : (isTouch ? 'Its own button' : 'Key ' + keyName(x.key)) + (x.chg ? ' · hold to charge' : '')} · ${FORGE_TIERS[(x.lvl || 2) - 1].n} · paid $${x.paid}</small>
-            <div class="fsrow">${isTouch || x.passive ? '' : `<select data-k="${i}">${keyOpts(i, x.key)}</select>`}<input data-l="${i}" maxlength="3" value="${esc(x.label || '')}" title="Button name (up to 3 letters)"><button class="btn tiny" data-save="${i}">Save</button>
+            <div class="fsrow">${isTouch || x.passive ? '' : `<select data-k="${i}">${keyOpts(i, x.key)}</select>`}<input data-l="${i}" maxlength="3" autocomplete="off" value="${esc(x.label || '')}" title="Button name (up to 3 letters)"><button class="btn tiny" data-save="${i}">Save</button>
             <button class="btn tiny sell" data-sell="${i}" ${shopOpen ? '' : 'disabled'}>${this.sellAsk === i ? 'Sure? Sell' : 'Sell'} +$${Math.round(x.paid * SELL_BACK / 10) * 10}</button></div></div></div>`
         : `<button class="fslot empty ${this.fslot === i ? 'on' : ''}" data-new="${i}" title="Make a new attack in slot ${i + 1}">＋ Slot ${i + 1}</button>`).join('');
       for (const el of $('fslots').querySelectorAll('input, select')) el.addEventListener('keydown', (e) => e.stopPropagation());
-      for (const el of $('fslots').querySelectorAll('input[data-l]')) el.oninput = () => { const v = cleanLabel(el.value); if (v !== el.value) el.value = v; };
+      for (const el of $('fslots').querySelectorAll('input[data-l]')) el.addEventListener('input', () => { const v = cleanLabel(el.value); if (v !== el.value) el.value = v; });
       for (const bt of $('fslots').querySelectorAll('[data-new]')) bt.onclick = () => { this.fslot = +bt.dataset.new; this.app.sfx.play('click'); again(); $('forgeIn')?.focus(); };
       for (const bt of $('fslots').querySelectorAll('[data-save]')) bt.onclick = () => {
         const i = +bt.dataset.save, k = $('fslots').querySelector(`select[data-k="${i}"]`)?.value, l = $('fslots').querySelector(`input[data-l="${i}"]`)?.value;
@@ -254,6 +258,7 @@ export class UI {
     const ff = forgeAttack(text, this.flvl || 2);
     if (me.money < ff.price) { this.toast('Not enough cash yet: this one costs $' + ff.price); this.app.sfx.play('lose'); return; }
     const label = this.flabel || defaultLabel(ff.name);
+    (this.app.myForgeText ||= [])[this.fslot] = text; // your own words stay in your window (IU Arena sends others only the name)
     this.app.send({ t: 'buy', item: 'forge', text, lvl: this.flvl || 2, slot: this.fslot, key: this.fkeyNow, label }); this.app.sfx.play('buy');
     this.toast(`⭐ Forged: ${ff.name}! ${ff.passive ? 'It goes off when you push.' : isTouch ? `Tap "${label}" to use it.` : 'Press ' + keyName(this.fkeyNow) + ' to use it.'}`);
     this.forgeText = ''; this.flabel = ''; this.fkey = null; const i = $('forgeIn'); if (i) i.value = ''; const l = $('fLbl'); if (l) l.value = '';

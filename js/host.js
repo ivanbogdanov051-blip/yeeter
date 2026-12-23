@@ -276,10 +276,12 @@ export class Server {
   // ------------------------------------------------ outgoing
   fx(e) { this.fxq.push(e); }
   broadcast(m) { for (const l of this.links.values()) l.send(m); }
+  // IU Arena: the attacks go out without the words their owner typed (everyone sees the built name; the owner keeps
+  // their own words in their window, see track() in main.js)
   lobbyMsg() {
     return {
       t: 'lobby', phase: this.phase, code: this.code, pub: this.pub, auto: this.auto, round: this.round, botLevel: this.botLevel, mode: this.mode, chaos: this.chaos,
-      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, acc: p.acc, forges: p.forges, bot: p.bot, money: p.money, up: p.up, moves: p.moves, wins: p.wins, kos: p.kos, spent: p.spent, power: power(p), vMap: p.vMap, vMode: p.vMode, host: this.isHost(p.id) })),
+      players: [...this.players.values()].map(p => ({ id: p.id, name: p.name, color: p.color, acc: p.acc, forges: ARENA ? p.forges.map(f => f && { ...f, text: '' }) : p.forges, bot: p.bot, money: p.money, up: p.up, moves: p.moves, wins: p.wins, kos: p.kos, spent: p.spent, power: power(p), vMap: p.vMap, vMode: p.vMode, host: this.isHost(p.id) })),
     };
   }
   // ------------------------------------------------ loop

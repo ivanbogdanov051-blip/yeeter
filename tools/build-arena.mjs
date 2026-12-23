@@ -52,6 +52,10 @@ cut(/[ \t]*<link href="https:\/\/fonts\.googleapis\.com[^>]*>\r?\n/, 'Google Fon
 cut(/[ \t]*<script src="https:\/\/unpkg\.com\/peerjs[^>]*><\/script>\r?\n/, 'PeerJS script');
 cut(/[ \t]*<script type="importmap">[\s\S]*?<\/script>\r?\n/, 'import map');
 cut(/[ \t]*<script type="module" src="js\/main\.js"><\/script>\r?\n/, 'module script');
+// IU room codes are 12 characters (the site's own codes are 5): the field says so before the script runs
+const codeField = '<input id="code" maxlength="5" placeholder="ROOM CODE" autocomplete="off">';
+if (!html.includes(codeField)) fail('index.html: room code field changed, update tools/build-arena.mjs');
+html = html.replace(codeField, '<input id="code" maxlength="12" placeholder="ROOM CODE (12)" autocomplete="off" spellcheck="false" autocapitalize="characters">');
 html = html.replace(/<\/body>/, '<script src="game.js"></script>\n</body>');
 if (/https?:\/\//.test(html.replace(/<!--[\s\S]*?-->/g, ''))) fail('index.html still has an address: ' + /https?:\/\/\S+/.exec(html)[0]);
 if (!html.includes('<link rel="stylesheet" href="style.css">')) fail('index.html: no style.css link');

@@ -1,5 +1,5 @@
 // IU Arena checks for YEETER. Run: npm run test:arena  (or node tests/arena/run.mjs [groups] [--arena=dir] [--orig=dir|ref])
-// groups: static launch pointer progress net episode parity site pages (default: all but pages, which needs the network)
+// groups: static launch fields pointer progress net episode parity site pages (default: all but pages, which needs the network)
 // Screenshots go to tests/arena/out/. Nothing in this folder is part of the game.
 import { chromium } from 'playwright';
 import { execSync } from 'child_process';
@@ -94,9 +94,11 @@ if (want('static')) {
   report('static: CSS via <link rel="stylesheet" href="style.css">, one classic script at the end of body',
     /<link rel="stylesheet" href="style.css">/.test(text) && /<script src="game.js"><\/script>\s*<\/body>/.test(text) && !/type="module"|importmap|async|defer/.test(text));
   const js = fs.readFileSync(path.join(ARENA_DIR, 'game.js'), 'utf8');
-  const banned = [/\bimport\s*\(/, /^\s*import\s/m, /\bexport\s/, /\beval\s*\(/, /\bnew\s+Function\b/, /\bWorker\b/, /\bWebSocket\b/, /\bfetch\s*\(/, /XMLHttpRequest/, /RTCPeerConnection/, /<iframe|<form/i, /location\.(href|assign|replace)\s*=|window\.open\(/, /fonts\.googleapis|cdn\.jsdelivr|unpkg\.com|peerjs\.com/];
+  const banned = [/\bimport\s*\(/, /^\s*import\s/m, /\bexport\s/, /\beval\s*\(/, /\bnew\s+Function\b/, /\bWorker\b/, /\bWebSocket\b/, /\bfetch\s*\(/, /XMLHttpRequest/, /RTCPeerConnection/, /<iframe|<form/i, /\blocation\.\w+|window\.open\(|\bhistory\.(push|replace)State/, /<(input|textarea|select|button)\b[^>]*\son[a-z]+=/i, /fonts\.googleapis|cdn\.jsdelivr|unpkg\.com|peerjs\.com/];
   const hits = banned.filter(re => re.test(js)).map(String);
-  report('static: game.js has no imports, eval, workers, network, frames, navigation or CDN', !hits.length, hits.join(' '));
+  report('static: game.js has no imports, eval, workers, network, frames, forms, page addresses (location, history), inline handlers or CDN', !hits.length, hits.join(' '));
+  const inlineOn = /<[a-z]+\b[^>]*\son[a-z]+=/i.exec(text);
+  report('static: index.html has no forms, frames or inline on…= handlers', !inlineOn && !/<form|<iframe/i.test(text), inlineOn?.[0] || 'none');
   const urls = [...new Set(js.match(/https?:\/\/[^\s"'`)]+/g) || [])];
   report('static: game.js names no addresses (only SVG/XHTML namespaces)', urls.every(u => /^http:\/\/www\.w3\.org\//.test(u)), urls.join(' '));
   if (ARENA_DIR === path.join(ROOT, 'arena')) {
@@ -145,6 +147,73 @@ if (want('launch')) {
   for (const touch of [false, true]) {
     try { await timed(checkLaunch(browser, html, touch), 60000, 'checkLaunch'); report(`launch: checkLaunch(${touch ? 'touch 390×844' : 'mouse 1280×720'})`, true); }
     catch (e) { report(`launch: checkLaunch(${touch ? 'touch 390×844' : 'mouse 1280×720'})`, false, e.message); }
+  }
+}
+
+// ================================================================ 2b. input fields (IU review: location.pathname, <textarea>, <input>)
+// Every field stays a game control: limited length, no autofill, handlers via addEventListener, no form, no navigation.
+// Checked in IU's own setup (the inlined page in a sandboxed srcdoc frame, no network), on a computer and a phone.
+if (want('fields')) {
+  const html = inline(ARENA_DIR);
+  for (const touch of [false, true]) {
+    const tag = touch ? 'phone 390×844' : 'computer 1280×720', viewport = touch ? { width: 390, height: 844 } : { width: 1280, height: 720 };
+    const ctx = await browser.newContext({ viewport, hasTouch: touch, isMobile: touch, offline: true, serviceWorkers: 'block' }), issues = [];
+    await ctx.route('**/*', (r) => { issues.push('external ' + r.request().url().slice(0, 60)); return r.abort(); });
+    try {
+      const { page, f } = await arenaFrame(ctx, html);
+      page.on('pageerror', (e) => issues.push(e.message)); page.on('dialog', (d) => { issues.push('dialog'); d.dismiss().catch(() => { }); });
+      let navs = 0; page.on('framenavigated', (fr) => { if (fr !== page.mainFrame()) navs++; });
+      const audit = () => f.evaluate(() => {
+        const bad = [], all = [...document.querySelectorAll('input, textarea, select')];
+        for (const el of all) {
+          const id = el.id || (el.dataset.l != null ? 'slot' + el.dataset.l : el.tagName.toLowerCase());
+          const text = el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && ['text', 'search'].includes(el.type));
+          if (text && !(el.maxLength > 0)) bad.push(id + ': no maxlength');
+          if (text && el.getAttribute('autocomplete') !== 'off') bad.push(id + ': autocomplete');
+          for (const h of ['oninput', 'onchange', 'onkeydown', 'onkeyup', 'onpaste', 'oncopy', 'onclick', 'onfocus', 'onblur']) if (el[h]) bad.push(id + ': ' + h);
+          if (el.closest('form')) bad.push(id + ': in a form');
+        }
+        return { n: all.length, ids: all.map(e => e.id || e.dataset.l || e.type).join(','), bad };
+      });
+      const menuA = await audit();
+      report(`fields (${tag}): menu and settings fields have maxlength + autocomplete="off", handlers via addEventListener, no form`, menuA.n >= 9 && !menuA.bad.length, menuA.bad.join('; ') || menuA.n + ' fields: ' + menuA.ids);
+      // the room code: IU codes are 12 characters; a long code pasted with spaces/dashes keeps its letters and digits
+      await f.evaluate(() => document.getElementById('bPriv').click());
+      const pasted = await f.evaluate(() => {
+        const el = document.getElementById('code'); el.value = '';
+        const dt = new DataTransfer(); dt.setData('text/plain', ' ab12-cd34 ef56\n');
+        el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+        return el.value + '/' + el.maxLength;
+      });
+      await f.locator('#code').fill(''); await f.locator('#code').click(); await page.keyboard.type('a1b2'); await page.keyboard.press('Enter');
+      const typed = await f.evaluate(() => document.getElementById('code').value);
+      report(`fields (${tag}): room code field takes typed and pasted codes (12 characters, cleaned), Enter stays in the game`, pasted === 'AB12CD34EF56/12' && /^a1b2$/i.test(typed) && navs === 0, `pasted "${pasted}", typed "${typed}", navigations ${navs}`);
+      // settings: each control still changes and saves its setting
+      await f.evaluate(() => { document.getElementById('menuMsg').scrollIntoView(); document.getElementById('bSettings').click(); });
+      const p0 = await f.evaluate(() => globalThis.IUArenaTest.progress());
+      await f.evaluate(() => { const s = document.getElementById('sFov'); s.value = '80'; s.dispatchEvent(new Event('input', { bubbles: true })); });
+      await f.locator('#sFps').click(); await f.locator('#sInvert').click();
+      const p1 = await f.evaluate(() => globalThis.IUArenaTest.progress());
+      const a0 = p0.split('|'), a1 = p1.split('|');
+      report(`fields (${tag}): settings change and save (field of view, FPS, invert look)`, a1[5] === '80' && a1[10] !== a0[10] && a1[8] !== a0[8], `${p0} -> ${p1}`);
+      await f.evaluate(() => document.querySelector('#settings [data-close]').click());
+      // the Attack Forge: its fields follow the same rules; typing in them doesn't steer the game (B is the panel key)
+      await f.locator('#bSolo').click();
+      await until(async () => (await f.evaluate(() => globalThis.IUArenaTest.state())).startsWith('game:local'), 20000);
+      await f.evaluate(() => { if (document.getElementById('panel').classList.contains('hidden')) document.getElementById('bMenu').click(); document.querySelector('.tabs [data-tab=shop]').click(); document.getElementById('forgeBanner').click(); });
+      await until(() => f.evaluate(() => !!document.getElementById('forgeIn')), 8000);
+      const forgeA = await audit();
+      const s0 = await f.evaluate(() => globalThis.IUArenaTest.state());
+      await f.locator('#forgeIn').click(); await page.keyboard.type('bubble ring that bounces'); await page.keyboard.press('Enter'); await page.keyboard.press('Tab');
+      await sleep(400);
+      const s1 = await f.evaluate(() => globalThis.IUArenaTest.state());
+      const fv = await f.evaluate(() => [document.getElementById('forgeIn').value, document.getElementById('forgePrev').textContent.trim().length, document.getElementById('forgeIn').maxLength]);
+      report(`fields (${tag}): Attack Forge fields follow the same rules, typing builds the attack and doesn't steer the game`,
+        forgeA.n > menuA.n && !forgeA.bad.length && fv[0].startsWith('bubble ring that bounces') && fv[1] > 0 && fv[2] > 0 && s0.endsWith(':panel:') && s1 === s0 && navs === 0,
+        (forgeA.bad.join('; ') || forgeA.n + ' fields') + ` | "${fv[0].trim()}" preview ${fv[1]} chars | ${s0} -> ${s1}`);
+      report(`fields (${tag}): no errors, dialogs, outside requests or page changes`, !issues.length && navs === 0, issues.slice(0, 4).join(' | ') || 'none');
+    } catch (e) { report(`fields (${tag}): the checks ran`, false, e.message.split('\n')[0]); }
+    finally { await ctx.close(); }
   }
 }
 
@@ -234,6 +303,12 @@ if (want('progress')) {
 
 // ================================================================ 5. playing together through IU rooms (local imitation of IU)
 if (want('net')) {
+  // the words a player types into the Attack Forge stay theirs: the game's own Server, built as for IU Arena, sends the
+  // other players the attack and its built name only (a forge costs more than the starting money, so this runs on the
+  // Server directly instead of buying one in two windows); the site's Server is unchanged
+  const fp = (mode) => JSON.parse(execSync(`node tests/arena/forge-privacy.mjs ${mode}`, { cwd: ROOT, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim().split('\n').pop());
+  const fa = fp('arena'), fs0 = fp('site');
+  report('net: forge words typed by one player never reach the other (they get the attack and its built name)', fa.forged && fa.nameToOther && !fa.wordsToOther && fs0.forged && fs0.wordsInOwnLobby, `Arena: "${fa.name}" sent ${fa.nameToOther}, typed words sent ${fa.wordsToOther} · site keeps them for the owner ${fs0.wordsInOwnLobby}`);
   const mock = new IuMock(), issues = [], wins = {};
   const open = async (pid, ctx) => {
     ctx = ctx || await browser.newContext({ viewport: { width: 640, height: 400 } }); // small: up to four windows share this machine's software GPU
@@ -305,9 +380,10 @@ if (want('net')) {
   await press(A2, '#bSolo'); await until(async () => (await T(A2.page)).startsWith('game:local'));
   await call(A2, 'join');
   const rejoin = await until(async () => /^game:guest:(?!start:)/.test(await T(A2.page)), 20000); // the lobby has arrived, not just the welcome
-  const r4 = await call(A2, 'received'); await call(B, 'send');
+  const r4 = await call(A2, 'received'), sentB = await call(B, 'send');
   const r5 = await until(async () => { const v = await call(A2, 'received'); return v > r4 && v; });
-  report('net: the old host comes back as a guest of the new host, actions still arrive', !!rejoin && !!r5, `${await T(A2.page)}, received ${r4}→${r5}`);
+  const votesSeen = (w) => w.page.evaluate(() => [...document.querySelectorAll('#maps > *')].map(c => c.dataset.map + ':' + c.querySelectorAll('i').length).filter(x => !x.endsWith(':0')).join(' '));
+  report('net: the old host comes back as a guest of the new host, actions still arrive', !!rejoin && !!r5, `${await T(A2.page)}, received ${r4}→${r5}, B voted ${sentB}, votes on B [${await votesSeen(B)}] on A2 [${await votesSeen(A2)}]`);
   // private rooms: two codes stay apart; a full room and a wrong code are refused
   for (const w of [A2, B]) {
     await w.page.evaluate(() => [...document.querySelectorAll('.panel-head button')].find(b => /Leave/.test(b.textContent)).click());

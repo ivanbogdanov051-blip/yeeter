@@ -57,13 +57,12 @@ if (ARENA) {
   const dice = document.createElement('button'); dice.id = 'bName'; dice.className = 'btn ghost dice'; dice.textContent = '🎲'; dice.setAttribute('aria-label', 'New name');
   dice.onclick = () => { inp.value = randomSafeName(); store.set('name', inp.value); app.sfx.unlock(); app.sfx.play('click'); };
   inp.after(dice);
-  const code = $('code'); code.maxLength = 12; code.placeholder = 'ROOM CODE (12)';
 }
 function renderSwatches() {
   $('swatches').innerHTML = COLORS.map(c => `<button style="background:${c}" data-c="${c}" class="${c === myColor ? 'on' : ''}" aria-label="color ${c}"></button>`).join('') +
     `<input type="color" id="customColor" value="${/^#[0-9a-f]{6}$/i.test(myColor) ? myColor : '#ff5e3a'}" title="Custom color">`;
   for (const b of $('swatches').querySelectorAll('button')) b.onclick = () => { myColor = b.dataset.c; store.set('color', myColor); renderSwatches(); app.sfx.unlock(); app.sfx.play('click'); };
-  $('customColor').oninput = (e) => { myColor = e.target.value; store.set('color', myColor); $('lookDot').style.background = myColor; for (const b of $('swatches').querySelectorAll('button')) b.classList.remove('on'); };
+  $('customColor').addEventListener('input', (e) => { myColor = e.target.value; store.set('color', myColor); $('lookDot').style.background = myColor; for (const b of $('swatches').querySelectorAll('button')) b.classList.remove('on'); });
   $('lookDot').style.background = myColor;
 }
 renderSwatches();
@@ -80,8 +79,16 @@ const playerName = () => {
   if (ARENA) return $('name').value;
   const n = $('name').value.trim().slice(0, 16) || 'Player' + Math.floor(Math.random() * 900 + 100); store.set('name', $('name').value.trim()); return n;
 };
-const hashCode = location.hash.replace('#', '').toUpperCase();
-if (/^[A-Z0-9]{5}$/.test(hashCode)) { $('code').value = hashCode; $('privBox').classList.remove('hidden'); $('menuMsg').textContent = 'You were invited! Pick a name, then press Join.'; }
+// the site's invite links carry the room code after # (the Arena build has no page addresses, so the bundler drops this)
+if (typeof __ARENA__ === 'undefined') {
+  const hashCode = location.hash.replace('#', '').toUpperCase();
+  if (/^[A-Z0-9]{5}$/.test(hashCode)) { $('code').value = hashCode; $('privBox').classList.remove('hidden'); $('menuMsg').textContent = 'You were invited! Pick a name, then press Join.'; }
+}
+// a pasted room code keeps only its letters and digits, so a code copied with spaces or dashes still fits the field
+$('code').addEventListener('paste', (e) => {
+  const t = e.clipboardData?.getData('text'); if (t == null) return;
+  e.preventDefault(); const el = $('code'); el.value = t.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, el.maxLength);
+});
 $('bLook').onclick = () => { app.sfx.unlock(); app.sfx.play('click'); openModal('skins'); };
 $('bPriv').onclick = () => { app.sfx.unlock(); app.sfx.play('click'); $('privBox').classList.toggle('hidden'); if (!$('privBox').classList.contains('hidden')) $('code').focus(); };
 
@@ -98,14 +105,14 @@ $('bSettings').onclick = () => {
 };
 $('bHelp').onclick = () => openModal('help');
 const saveSettings = () => store.set('settings', settings);
-$('sQuality').onchange = (e) => { settings.quality = e.target.value; saveSettings(); app.ui.toast('Graphics change applies after reload'); };
-$('sSens').oninput = (e) => { settings.sens = +e.target.value; saveSettings(); };
-$('sFov').oninput = (e) => { settings.fov = +e.target.value; app.engine.baseFov = settings.fov; saveSettings(); };
-$('sVol').oninput = (e) => { settings.vol = +e.target.value; app.sfx.setVol(settings.vol); saveSettings(); };
-$('sShake').oninput = (e) => { settings.shake = +e.target.value; saveSettings(); };
-$('sInvert').onchange = (e) => { settings.invert = e.target.checked; saveSettings(); };
-$('sToggle').onchange = (e) => { settings.toggleGrab = e.target.checked; saveSettings(); };
-$('sFps').onchange = (e) => { settings.fps = e.target.checked; saveSettings(); };
+$('sQuality').addEventListener('change', (e) => { settings.quality = e.target.value; saveSettings(); app.ui.toast('Graphics change applies after reload'); });
+$('sSens').addEventListener('input', (e) => { settings.sens = +e.target.value; saveSettings(); });
+$('sFov').addEventListener('input', (e) => { settings.fov = +e.target.value; app.engine.baseFov = settings.fov; saveSettings(); });
+$('sVol').addEventListener('input', (e) => { settings.vol = +e.target.value; app.sfx.setVol(settings.vol); saveSettings(); });
+$('sShake').addEventListener('input', (e) => { settings.shake = +e.target.value; saveSettings(); });
+$('sInvert').addEventListener('change', (e) => { settings.invert = e.target.checked; saveSettings(); });
+$('sToggle').addEventListener('change', (e) => { settings.toggleGrab = e.target.checked; saveSettings(); });
+$('sFps').addEventListener('change', (e) => { settings.fps = e.target.checked; saveSettings(); });
 
 // ---------------------------------------------------------------- sessions
 function teardown() {
@@ -113,6 +120,9 @@ function teardown() {
   app.net?.destroy(); app.net = null; app.onFull = null;
   app.client?.dispose(); app.client = null;
   app.server = null;
+  // the last game's lobby is gone too: until the new room's lobby arrives there is none (no stale panel, and the
+  // state IUArenaTest reports stays at "start" until then)
+  app.ui.lob = null; app.ui.me = null; app.ui.myId = -1;
 }
 function startLocal(code, bots, attract = false, pub = false, carry = null) {
   teardown();
@@ -168,7 +178,7 @@ function track(m, client) {
   }
   const me = m.players.find(p => p.id === client.myId); if (!me) return;
   app.lastMe = { money: me.money, up: me.up, moves: me.moves, wins: me.wins, kos: me.kos, spent: me.spent,
-    forges: (me.forges || []).map(f => f && { text: f.text, lvl: f.lvl, key: f.key, label: f.label, paid: f.paid }) };
+    forges: (me.forges || []).map((f, i) => f && { text: f.text || app.myForgeText?.[i] || '', lvl: f.lvl, key: f.key, label: f.label, paid: f.paid }) };
 }
 // ---------------------------------------------------------------- the public online room (everyone in one room)
 // Everyone who presses Play Online goes to the same room. The first one there hosts it; everyone after joins them.
