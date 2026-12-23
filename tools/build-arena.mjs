@@ -44,7 +44,8 @@ const bad = urls.filter(u => !/^http:\/\/www\.w3\.org\/(2000\/svg|1999\/xhtml|19
 if (bad.length) fail('game.js mentions addresses: ' + bad.join(', '));
 
 // ---------------------------------------------------------------- index.html
-let html = fs.readFileSync(path.join(ROOT, 'index.html'), 'utf8');
+const readText = (f) => fs.readFileSync(path.join(ROOT, f), 'utf8').replace(/\r\n/g, '\n'); // same output on a CRLF checkout
+let html = readText('index.html');
 const cut = (re, what) => { if (!re.test(html)) fail('index.html: could not find ' + what); html = html.replace(re, ''); };
 cut(/[ \t]*<link rel="preconnect"[^>]*>\r?\n/, 'preconnect');
 cut(/[ \t]*<link href="https:\/\/fonts\.googleapis\.com[^>]*>\r?\n/, 'Google Fonts link');
@@ -57,8 +58,8 @@ if (!html.includes('<link rel="stylesheet" href="style.css">')) fail('index.html
 if (!/data-iu-start/.test(html)) fail('index.html: no data-iu-start button');
 
 // ---------------------------------------------------------------- style.css + fonts
-const fontsCss = fs.readFileSync(path.join(ROOT, 'fonts/fonts.css'), 'utf8').replace(/url\(([^)]+)\)/g, (m, f) => `url(fonts/${f.replace(/['"]/g, '')})`);
-const css = fontsCss + '\n' + fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+const fontsCss = readText('fonts/fonts.css').replace(/url\(([^)]+)\)/g, (m, f) => `url(fonts/${f.replace(/['"]/g, '')})`);
+const css = fontsCss + '\n' + readText('style.css');
 if (/@import|https?:\/\//.test(css)) fail('style.css loads something from outside');
 const fonts = [...css.matchAll(/url\(fonts\/([^)]+)\)/g)].map(m => m[1]);
 

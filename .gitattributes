@@ -1,0 +1,2 @@
+# arena/ is a generated upload: keep its bytes exactly as built (no CRLF on checkout)
+arena/** -text
